@@ -55,7 +55,8 @@ export function formatAgents(agents: LiveAgent[], now: number, self?: string): s
 	return agents.map((a) => {
 		const marker = `${working(a) ? "▶" : "·"}${a.session === self ? "(this)" : ""}`;
 		const where = a.repo ? `${a.repo}${a.branch ? `@${a.branch}` : ""}` : a.cwd;
-		const line = `${marker} ${where} · ${a.model || "?"} · ${activity(a)} · ${a.turns} turns · ${compact(a.tokens)} tok · ${ago(now - a.startedAt)} up`;
+		const where_ = a.host ? `[${a.host}] ${where}` : where;
+		const line = `${marker} ${where_} · ${a.model || "?"} · ${activity(a)} · ${a.turns} turns · ${compact(a.tokens)} tok · ${ago(now - a.startedAt)} up`;
 		return a.prompt ? `${line} · "${a.prompt}"` : line;
 	});
 }

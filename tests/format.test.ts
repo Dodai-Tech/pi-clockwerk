@@ -29,6 +29,10 @@ describe("formatting", () => {
 		expect(formatAgents([agent({ branch: "" })], 0)[0]).toContain(" app · ");
 	});
 
+	test("an agent from another machine shows its host", () => {
+		expect(formatAgents([agent({ host: "nas" })], 0)[0]).toContain("· [nas] app@main ·");
+	});
+
 	test("summary", () => {
 		expect(summary([])).toBe("0 agents");
 		expect(summary([agent()])).toBe("1 agent");

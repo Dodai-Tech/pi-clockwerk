@@ -190,6 +190,7 @@ describe("run link", () => {
 	test("runId and agent survive sanitizing and are dropped when empty", () => {
 		expect(sanitizeHeartbeat({ ...base, runId: "r1", agent: "builder" })).toMatchObject({ runId: "r1", agent: "builder" });
 		expect(sanitizeHeartbeat({ ...base, runId: "", agent: 5 })).not.toHaveProperty("runId");
+		expect(sanitizeHeartbeat({ ...base, host: "nas" })).toMatchObject({ host: "nas" });
 	});
 
 	test("the reporter writes them from its init", async () => {

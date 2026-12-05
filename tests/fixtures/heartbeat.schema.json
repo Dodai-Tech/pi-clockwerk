@@ -19,6 +19,13 @@
       "type": "string",
       "default": ""
     },
+    "host": {
+      "description": "The machine the agent runs on. Absent in the files the plugin writes; set by the fleet relay\n(`contract.md` §5), so every agent from another machine has one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "lastSeen": {
       "description": "Epoch milliseconds.",
       "type": "integer",

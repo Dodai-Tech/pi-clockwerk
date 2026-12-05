@@ -41,6 +41,8 @@ export interface Heartbeat {
 	runId?: string;
 	/** The factory agent role (`CLOCKWERK_AGENT`). */
 	agent?: string;
+	/** The machine, for an agent seen through the fleet relay; never written by this plugin. */
+	host?: string;
 }
 
 export const liveDir = (dir: string = agentDir()): string => join(dir, "clockwerk", "live");
@@ -93,6 +95,7 @@ export function sanitizeHeartbeat(raw: unknown): Heartbeat | undefined {
 	};
 	if (str(raw.runId)) hb.runId = str(raw.runId);
 	if (str(raw.agent)) hb.agent = str(raw.agent);
+	if (str(raw.host)) hb.host = str(raw.host);
 	return hb;
 }
 
