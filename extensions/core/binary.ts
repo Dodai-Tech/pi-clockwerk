@@ -1,16 +1,19 @@
 /**
- * Which `clockwerk` binary to run: the one named in clockwerk.json, else the one packaged with this
- * plugin (an optional npm dependency `@pi-clockwerk/<platform>-<arch>`, installed only on the matching
- * machine, like esbuild and Biome), else `clockwerk` on PATH.
+ * Find and call `clockwerk-cli`, the one implementation of everything the plugin shows or starts
+ * (contract.md §2, §3). Resolution order: the `binary` setting, the package for this platform
+ * (`@pi-clockwerk/<os>-<cpu>`, an optional dependency like esbuild's), `clockwerk-cli` on PATH,
+ * `clockwerk` on PATH. Calls never throw.
  */
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import type { LiveAgent, RunInfo } from "./format.ts";
 
 export type BinarySource = "config" | "packaged" | "path";
 
 export interface ResolvedBinary {
-	/** What to execute: an absolute path, or the bare name for PATH lookup. */
+	/** What to execute: an absolute path, or a bare name found on PATH. */
 	path: string;
 	source: BinarySource;
 }
@@ -29,9 +32,13 @@ export interface BinaryEnv {
 	/** Resolves `<package>/package.json` to a path; throws when the package is not installed. */
 	resolve?: (id: string) => string;
 	exists?: (path: string) => boolean;
+	/** The PATH variable. */
+	pathVar?: string;
 }
 
 const defaultResolve = (id: string): string => createRequire(import.meta.url).resolve(id);
+
+const exe = (name: string, platform: string): string => (platform === "win32" ? `${name}.exe` : name);
 
 /** The binary inside the platform package, or undefined when it is not installed. Never throws. */
 export function packagedBinary(env: BinaryEnv = {}): string | undefined {
@@ -40,16 +47,96 @@ export function packagedBinary(env: BinaryEnv = {}): string | undefined {
 	if (!name) return undefined;
 	try {
 		const pkgJson = (env.resolve ?? defaultResolve)(`${name}/package.json`);
-		const bin = join(dirname(pkgJson), "bin", platform === "win32" ? "clockwerk.exe" : "clockwerk");
+		const bin = join(dirname(pkgJson), "bin", exe("clockwerk-cli", platform));
 		return (env.exists ?? existsSync)(bin) ? bin : undefined;
 	} catch {
 		return undefined;
 	}
 }
 
-/** `configured` is the `binary` setting: empty means "not set". */
-export function resolveBinary(configured: string, env: BinaryEnv = {}): ResolvedBinary {
+/** The first directory of PATH holding `name`. */
+export function onPath(name: string, env: BinaryEnv = {}): string | undefined {
+	const platform = env.platform ?? process.platform;
+	const exists = env.exists ?? existsSync;
+	for (const dir of (env.pathVar ?? process.env.PATH ?? "").split(delimiter)) {
+		if (!dir) continue;
+		const candidate = join(dir, exe(name, platform));
+		if (exists(candidate)) return candidate;
+	}
+	return undefined;
+}
+
+/** `configured` is the `binary` setting: empty means "not set". `undefined` when nothing is found. */
+export function resolveBinary(configured: string, env: BinaryEnv = {}): ResolvedBinary | undefined {
 	if (configured.trim() !== "") return { path: configured.trim(), source: "config" };
 	const packaged = packagedBinary(env);
-	return packaged ? { path: packaged, source: "packaged" } : { path: "clockwerk", source: "path" };
+	if (packaged) return { path: packaged, source: "packaged" };
+	const found = onPath("clockwerk-cli", env) ?? onPath("clockwerk", env);
+	return found ? { path: found, source: "path" } : undefined;
 }
+
+export type CallResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: number };
+
+export interface CallOptions {
+	cwd?: string;
+	timeoutMs?: number;
+}
+
+export type RunFile = (file: string, args: string[], opts: { cwd?: string; timeout: number; maxBuffer: number }) => Promise<{ stdout: string; stderr: string; code: number }>;
+
+const defaultRunFile: RunFile = (file, args, opts) =>
+	new Promise((resolve, reject) => {
+		execFile(file, args, { ...opts, encoding: "utf8" }, (err, stdout, stderr) => {
+			if (!err) return resolve({ stdout, stderr, code: 0 });
+			const code = (err as { code?: unknown }).code;
+			if (typeof code === "number") return resolve({ stdout, stderr, code });
+			reject(err);
+		});
+	});
+
+/** Run the binary with `--json`, parse its stdout. `{ error }` JSON on a failing exit becomes the message. */
+export async function call<T>(binary: string, args: string[], opts: CallOptions = {}, run: RunFile = defaultRunFile): Promise<CallResult<T>> {
+	try {
+		const { stdout, stderr, code } = await run(binary, [...args, "--json"], { cwd: opts.cwd, timeout: opts.timeoutMs ?? 15000, maxBuffer: 8 * 1024 * 1024 });
+		let data: unknown;
+		try {
+			data = JSON.parse(stdout);
+		} catch {
+			return { ok: false, code, error: (stderr.trim() || `${binary} printed no JSON (exit ${code})`).slice(0, 500) };
+		}
+		if (code !== 0) {
+			const message = typeof data === "object" && data !== null && typeof (data as { error?: unknown }).error === "string" ? (data as { error: string }).error : stderr.trim() || `exit ${code}`;
+			return { ok: false, code, error: message.slice(0, 500) };
+		}
+		return { ok: true, data: data as T };
+	} catch (e) {
+		const code = (e as { code?: unknown } | null)?.code;
+		return { ok: false, error: `could not run ${binary} (${typeof code === "string" ? code : e instanceof Error ? e.message : String(e)})` };
+	}
+}
+
+export interface Workflow {
+	name: string;
+	description: string;
+	example: string;
+}
+
+export interface DoctorInfo {
+	version: string;
+	pi: boolean;
+	stamped: boolean;
+	database: boolean;
+	live_dir: boolean;
+	problems: string[];
+}
+
+/** Typed calls into the binary: one per command the plugin uses. */
+export const cli = {
+	live: (bin: string, o?: CallOptions) => call<LiveAgent[]>(bin, ["live"], o),
+	workflows: (bin: string, o?: CallOptions) => call<Workflow[]>(bin, ["workflow", "list"], o),
+	runStart: (bin: string, workflow: string, request: string, o?: CallOptions) => call<{ run_id: string }>(bin, ["workflow", "run", "--detach", "--", workflow, request], o),
+	runStatus: (bin: string, id: string, o?: CallOptions) => call<RunInfo>(bin, ["run", "status", id], o),
+	runList: (bin: string, limit: number, o?: CallOptions) => call<RunInfo[]>(bin, ["run", "list", "--limit", String(limit)], o),
+	runKill: (bin: string, id: string, o?: CallOptions) => call<{ run_id: string; killed: boolean }>(bin, ["run", "kill", id], o),
+	doctor: (bin: string, o?: CallOptions) => call<DoctorInfo>(bin, ["doctor"], o),
+};

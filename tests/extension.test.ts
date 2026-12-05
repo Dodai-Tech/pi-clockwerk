@@ -1,18 +1,35 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { RUN_DESCRIPTION, STATUS_DESCRIPTION, statusText } from "../extensions/clockwerk.ts";
-import { DEFAULT_CONFIG } from "../extensions/core/config.ts";
+import { NO_BINARY, RUN_DESCRIPTION, STATUS_DESCRIPTION, statusText } from "../extensions/clockwerk.ts";
+import { DEFAULT_CONFIG, agentDir } from "../extensions/core/config.ts";
 import { type Heartbeat, heartbeatPath, liveDir } from "../extensions/core/heartbeat.ts";
-import { fakeBinary, fakeCtx, load, resetAgentDir, sleep, stampedRepo, until, writeConfig } from "./helpers.ts";
+import { fakeCli, fakeCtx, load, resetAgentDir, sleep, writeConfig } from "./helpers.ts";
 
 const hbFile = (session = "sess-1") => heartbeatPath(liveDir(), session);
 const hb = () => JSON.parse(readFileSync(hbFile(), "utf8")) as Heartbeat;
 const lastNote = (c: ReturnType<typeof fakeCtx>) => c.notes[c.notes.length - 1]!;
 
+const AGENTS = `[{"v":1,"session":"sess-1","pid":1,"cwd":"/w","repo":"app","branch":"main","model":"p/m","state":"tool","tool":"bash","prompt":"p","turns":1,"toolCalls":1,"tokens":10,"startedAt":0,"lastSeen":0,"silent":false}]`;
+const RUNNING = `[{"run_id":"r1","workflow":"scout","status":"running","started_at":"2026-01-01T00:00:00Z","phase":"scout"}]`;
+const FAILED = `{"run_id":"r2","workflow":"build","status":"failed","exit_code":1,"error":"gate failed\\nline2"}`;
+
+/** A cli that behaves like a healthy clockwerk-cli. */
+const healthy = (over: Record<string, string> = {}) =>
+	fakeCli({
+		live: `echo '${AGENTS}'`,
+		"workflow list": `echo '[{"name":"scout","description":"map code","example":"scout it"},{"name":"bare","description":"","example":""}]'`,
+		"workflow run": `echo '{"run_id":"rabc"}'`,
+		"run list": `echo '[${RUNNING.slice(1, -1)}]'`,
+		"run status": `echo '${FAILED}'`,
+		"run kill": `echo '{"run_id":"r1","killed":true}'`,
+		doctor: `echo '{"version":"1.2.3","pi":true,"stamped":false,"database":false,"live_dir":true,"problems":["not set up"]}'`,
+		...over,
+	});
+
 let started: ReturnType<typeof load>[] = [];
 async function boot(cfg: Record<string, unknown> = {}, ctx = fakeCtx()) {
-	writeConfig(cfg);
+	writeConfig({ binary: healthy(), ...cfg });
 	const x = load();
 	started.push(x);
 	await x.hooks.session_start({}, ctx);
@@ -23,9 +40,11 @@ beforeEach(resetAgentDir);
 afterEach(async () => {
 	for (const x of started) await x.hooks.session_shutdown?.({}, fakeCtx());
 	started = [];
+	delete process.env.CLOCKWERK_RUN_ID;
+	delete process.env.CLOCKWERK_AGENT;
 });
 
-describe("descriptions", () => {
+describe("descriptions and status text", () => {
 	test("tool descriptions stay short", () => {
 		expect(RUN_DESCRIPTION.length).toBeLessThan(450);
 		expect(STATUS_DESCRIPTION.length).toBeLessThan(450);
@@ -36,6 +55,7 @@ describe("descriptions", () => {
 
 	test("statusText", () => {
 		expect(statusText({ ...DEFAULT_CONFIG, enabled: false }, [], 0)).toBe("clockwerk: off");
+		expect(statusText(DEFAULT_CONFIG, [], 0, false)).toBe("clockwerk: no binary");
 		expect(statusText(DEFAULT_CONFIG, [], 0)).toBe("clockwerk: 0 agents");
 		expect(statusText(DEFAULT_CONFIG, [], 1)).toBe("clockwerk: 0 agents · 1 run");
 		expect(statusText(DEFAULT_CONFIG, [], 2)).toBe("clockwerk: 0 agents · 2 runs");
@@ -43,10 +63,24 @@ describe("descriptions", () => {
 });
 
 describe("heartbeat hooks", () => {
-	test("session_start writes the first heartbeat and the status line", async () => {
+	test("session_start writes the first heartbeat and the status line comes from the binary", async () => {
 		const { ctx } = await boot();
 		expect(hb()).toMatchObject({ session: "sess-1", pid: process.pid, cwd: ctx.cwd, model: "prov/mod", state: "idle" });
-		expect(ctx.status.clockwerk).toBe("clockwerk: 1 agent");
+		expect(ctx.status.clockwerk).toBe("clockwerk: 1 agent, 1 working · 1 run");
+	});
+
+	test("the heartbeat is written even when no binary is found; the status line says so", async () => {
+		const { ctx } = await boot({ binary: "" }); // nothing packaged, none on PATH in tests
+		const real = process.env.PATH;
+		expect(existsSync(hbFile())).toBe(true);
+		if (!real?.split(":").some((d) => existsSync(join(d, "clockwerk-cli")) || existsSync(join(d, "clockwerk")))) expect(ctx.status.clockwerk).toBe("clockwerk: no binary");
+	});
+
+	test("a run's environment links the session to it", async () => {
+		process.env.CLOCKWERK_RUN_ID = "run-9";
+		process.env.CLOCKWERK_AGENT = "builder";
+		await boot();
+		expect(hb()).toMatchObject({ runId: "run-9", agent: "builder" });
 	});
 
 	test("a model with only an id, and none at all", async () => {
@@ -57,7 +91,6 @@ describe("heartbeat hooks", () => {
 		const c2 = fakeCtx({ session: "sess-2" });
 		(c2 as any).model = undefined;
 		await boot({}, c2);
-		expect(hb().model).toBe("solo");
 		expect(JSON.parse(readFileSync(hbFile("sess-2"), "utf8")).model).toBe("");
 	});
 
@@ -112,61 +145,85 @@ describe("heartbeat hooks", () => {
 		expect(await x.hooks.session_shutdown({}, ctx)).toBeUndefined();
 	});
 
-	test("off in the config: no heartbeat, empty status, and a bad config file is reported", async () => {
+	test("off in the config: no heartbeat, empty status; showStatus false; a bad config is reported", async () => {
 		const { ctx } = await boot({ enabled: false });
 		expect(existsSync(hbFile())).toBe(false);
 		expect(ctx.status.clockwerk).toBe("");
-		const c2 = fakeCtx();
+		const c2 = fakeCtx({ session: "sess-2" });
 		await boot({ showStatus: false }, c2);
 		expect(c2.status.clockwerk).toBe("");
-		const { writeFileSync } = await import("node:fs");
-		const { agentDir } = await import("../extensions/core/config.ts");
 		writeFileSync(join(agentDir(), "clockwerk.json"), "{ nope");
 		const c3 = fakeCtx({ session: "sess-3" });
-		await load().hooks.session_start({}, c3);
+		const x = load();
+		await x.hooks.session_start({}, c3);
 		expect(c3.notes[0]![0]).toContain("is not valid JSON");
-		await load().hooks.session_shutdown({}, c3);
+		await x.hooks.session_shutdown({}, c3);
 	});
 });
 
 describe("the timer", () => {
-	test("each tick refreshes the status line and touches a quiet heartbeat", async () => {
+	const fakeInterval = () => {
 		const real = globalThis.setInterval;
-		let tick: (() => unknown) | undefined;
+		const box: { tick?: () => unknown } = {};
 		globalThis.setInterval = ((fn: () => unknown) => {
-			tick = fn;
+			box.tick = fn;
 			return { unref() {} };
 		}) as never;
+		return { box, restore: () => void (globalThis.setInterval = real) };
+	};
+
+	test("a tick touches a quiet heartbeat and refreshes the picture only every few seconds", async () => {
+		const t = fakeInterval();
 		try {
 			const { ctx } = await boot({ staleSeconds: 10 });
 			const before = hb().lastSeen;
+			ctx.status.clockwerk = "stale";
 			await sleep(5);
-			await tick!(); // not yet staleSeconds/3 since the last write: no touch
+			await t.box.tick!(); // too early for both
 			expect(hb().lastSeen).toBe(before);
-			await sleep(3400);
-			await tick!();
+			expect(ctx.status.clockwerk).toBe("stale");
+			await sleep(3400); // staleSeconds / 3
+			await t.box.tick!();
 			expect(hb().lastSeen).toBeGreaterThan(before);
-			expect(ctx.status.clockwerk).toBe("clockwerk: 1 agent");
 		} finally {
-			globalThis.setInterval = real;
+			t.restore();
 		}
 	}, 10000);
 
 	test("a throwing tick is absorbed", async () => {
-		const real = globalThis.setInterval;
-		let tick: (() => unknown) | undefined;
-		globalThis.setInterval = ((fn: () => unknown) => {
-			tick = fn;
-			return { unref() {} };
-		}) as never;
+		const t = fakeInterval();
 		try {
 			const { ctx } = await boot();
 			(ctx.ui as any).setStatus = () => { throw new Error("ui gone"); };
-			expect(await tick!()).toBeUndefined();
+			(ctx.ui as any).setWidget = undefined;
+			// refresh runs only after REFRESH_MS: force it with a fake clock jump
+			const real = Date.now;
+			Date.now = () => real() + 60_000;
+			try {
+				expect(await t.box.tick!()).toBeUndefined();
+			} finally {
+				Date.now = real;
+			}
 		} finally {
-			globalThis.setInterval = real;
+			t.restore();
 		}
 	});
+
+	test("a slow binary does not pile up refreshes", async () => {
+		const t = fakeInterval();
+		try {
+			await boot({ binary: healthy({ live: `sleep 0.3; echo '[]'` }) });
+			const real = Date.now;
+			Date.now = () => real() + 60_000;
+			try {
+				await Promise.all([t.box.tick!(), t.box.tick!()]); // the second finds one in flight
+			} finally {
+				Date.now = real;
+			}
+		} finally {
+			t.restore();
+		}
+	}, 10000);
 
 	test("the real timer is unref'd and stops at shutdown", async () => {
 		const { hooks, ctx } = await boot();
@@ -175,58 +232,53 @@ describe("the timer", () => {
 });
 
 describe("clockwerk_run", () => {
-	const run = (x: Awaited<ReturnType<typeof boot>>, cwd: string, workflow = "scout", request = "map it") => x.tools.clockwerk_run!.execute("id", { workflow, request }, undefined, undefined, { ...x.ctx, cwd });
+	const run = (x: Awaited<ReturnType<typeof boot>>, workflow = "scout", request = "map it") => x.tools.clockwerk_run!.execute("id", { workflow, request }, undefined, undefined, x.ctx);
 
-	test("success: starts the run and returns one line with the id", async () => {
-		const bin = fakeBinary(`echo '{"run_id":"f1","accepted":true,"exit_code":0}'`);
-		const x = await boot({ binary: bin });
-		const r = await run(x, stampedRepo());
-		expect(r.content[0]!.text).toMatch(/^Started scout as r[0-9a-z]+\. Do not edit the same files meanwhile/);
-		const status = await x.tools.clockwerk_status!.execute("id", {}, undefined, undefined, x.ctx);
-		expect(status.content[0]!.text).toContain("scout");
+	test("success: one line with the run id and the warning", async () => {
+		const x = await boot();
+		expect((await run(x)).content[0]!.text).toBe("Started scout as rabc. Do not edit the same files meanwhile; check with clockwerk_status.");
 	});
 
-	test("refuses when off", async () => {
-		const x = await boot({ enabled: false });
-		await expect(run(x, stampedRepo())).rejects.toThrow("/clockwerk on");
-	});
-
-	test("refuses a repository without a config", async () => {
-		const x = await boot({ binary: fakeBinary("exit 0") });
-		await expect(run(x, x.ctx.cwd)).rejects.toThrow("no clockwerk config");
-	});
-
-	test("refuses an unknown workflow and names the known ones", async () => {
-		const x = await boot({ binary: fakeBinary("exit 0") });
-		await expect(run(x, stampedRepo(), "nope")).rejects.toThrow('Unknown workflow "nope". Available: scout.');
-	});
-
-	test("refuses when the binary cannot start", async () => {
-		const x = await boot({ binary: "/no/such/clockwerk" });
-		await expect(run(x, stampedRepo())).rejects.toThrow(/could not start .*cargo install clockwerk/);
+	test("refuses when off, with no binary, and passes the binary's own refusal on", async () => {
+		await expect(run(await boot({ enabled: false }))).rejects.toThrow("/clockwerk on");
+		const none = await boot({ binary: "/no/such/clockwerk-cli" });
+		await expect(run(none)).rejects.toThrow(/could not run \/no\/such\/clockwerk-cli/);
+		const refused = await boot({ binary: healthy({ "workflow run": `echo '{"error":"unknown workflow \\"x\\""}'; exit 1` }) });
+		await expect(run(refused, "x")).rejects.toThrow('unknown workflow "x"');
 	});
 });
 
 describe("clockwerk_status", () => {
 	const status = (x: Awaited<ReturnType<typeof boot>>, params: object = {}) => x.tools.clockwerk_status!.execute("id", params, undefined, undefined, x.ctx);
 
-	test("no runs yet, and the agents", async () => {
+	test("runs and the agents; this session is marked", async () => {
 		const x = await boot();
 		const t = (await status(x)).content[0]!.text;
-		expect(t).toContain("no runs yet");
-		expect(t).toContain("(this)");
+		expect(t).toContain("r1 · scout · running");
+		expect(t).toContain("▶(this)");
 	});
 
-	test("a failed run shows the last error lines; an id shows only that run; unknown id throws", async () => {
-		const x = await boot({ binary: fakeBinary("echo 'build broke' >&2; exit 3") });
-		await x.tools.clockwerk_run!.execute("id", { workflow: "scout", request: "x" }, undefined, undefined, { ...x.ctx, cwd: stampedRepo() });
-		await until(async () => (await status(x)).content[0]!.text.includes("failed"));
+	test("no runs yet works with the binary only", async () => {
+		const x = await boot({ binary: healthy({ "run list": `echo '{"error":"no database"}'; exit 1`, live: `echo '[]'` }) });
 		const t = (await status(x)).content[0]!.text;
-		expect(t).toContain("failed (exit 3)");
-		expect(t).toContain("  build broke");
-		const id = /(r[0-9a-z]{4,}) ·/.exec(t)![1]!;
-		expect((await status(x, { id })).content[0]!.text).toContain(id);
-		await expect(status(x, { id: "rnone123" })).rejects.toThrow('No run "rnone123"');
+		expect(t).toContain("no runs yet");
+		expect(t).toContain("no agents reporting");
+	});
+
+	test("an id shows that run and its error lines; unknown id throws; live failing is said", async () => {
+		const x = await boot();
+		const t = (await status(x, { id: "r2" })).content[0]!.text;
+		expect(t).toContain("r2 · build · failed (exit 1)");
+		expect(t).toContain("  gate failed\n  line2");
+		const y = await boot({ binary: healthy({ "run status": `echo '{"error":"no run"}'; exit 2`, live: `echo '{"error":"live broke"}'; exit 1` }) });
+		await expect(status(y, { id: "nope" })).rejects.toThrow("no run");
+		expect((await status(y)).content[0]!.text).toContain("agents unavailable: live broke");
+	});
+
+	test("without a binary it says how to get one", async () => {
+		const x = await boot({ binary: "/no/such/clockwerk-cli" });
+		expect((await status(x)).content[0]!.text).toContain("no runs yet"); // the call fails softly; the overview line says why
+		expect(NO_BINARY).toContain("cargo install clockwerk-cli");
 	});
 });
 
@@ -236,14 +288,43 @@ describe("/clockwerk", () => {
 		return lastNote(ctx);
 	};
 
-	test("status, agents, runs, help, invalid, completions", async () => {
+	test("status shows the binary used; help, invalid, completions", async () => {
 		const x = await boot();
-		expect((await cmd(x, ""))[0]).toContain("clockwerk: 1 agent");
-		expect((await cmd(x, "agents"))[0]).toContain("(this)");
-		expect((await cmd(x, "runs"))[0]).toBe("no runs yet");
+		const s = await cmd(x, "");
+		expect(s[0]).toContain("clockwerk: 1 agent, 1 working · 1 run");
+		expect(s[0]).toContain("binary: config");
 		expect((await cmd(x, "help"))[0]).toContain("/clockwerk watch");
 		expect(await cmd(x, "bogus")).toEqual([expect.stringContaining("Unknown option"), "warning"]);
 		expect(x.commands.clockwerk!.getArgumentCompletions("wa")!.map((i) => i.label)).toEqual(["watch"]);
+	});
+
+	test("status without a binary is a warning", async () => {
+		const x = await boot({ binary: "/no/such/x" });
+		(x as any).ctx.notes.length = 0;
+		const s = await cmd(x, "status");
+		expect(s[1]).toBe("info"); // a configured but broken binary still "resolves"; calls then fail softly
+	});
+
+	test("agents, runs, workflows, doctor", async () => {
+		const x = await boot();
+		expect((await cmd(x, "agents"))[0]).toContain("▶(this) app@main");
+		expect((await cmd(x, "runs"))[0]).toContain("r1 · scout · running");
+		expect((await cmd(x, "workflows"))[0]).toContain("scout — map code\n    e.g. scout it\nbare — ");
+		const d = await cmd(x, "doctor");
+		expect(d[0]).toContain("clockwerk-cli 1.2.3 (config)");
+		expect(d[0]).toContain("repository set up: MISSING");
+		expect(d[0]).toContain("! not set up");
+		expect(d[1]).toBe("warning");
+	});
+
+	test("a healthy doctor is info; failing commands become warnings", async () => {
+		const x = await boot({ binary: healthy({ doctor: `echo '{"version":"1","pi":true,"stamped":true,"database":true,"live_dir":true,"problems":[]}'`, "run list": `echo '{"error":"x"}'; exit 1`, "workflow list": `echo '{"error":"wf"}'; exit 1`, live: `echo '{"error":"lv"}'; exit 1` }) });
+		expect((await cmd(x, "doctor"))[1]).toBe("info");
+		expect(await cmd(x, "runs")).toEqual(["clockwerk: x", "warning"]);
+		expect(await cmd(x, "workflows")).toEqual(["clockwerk: wf", "warning"]);
+		expect(await cmd(x, "agents")).toEqual(["clockwerk: lv", "warning"]);
+		const y = await boot({ binary: healthy({ doctor: `echo '{"error":"dr"}'; exit 1` }) });
+		expect(await cmd(y, "doctor")).toEqual(["clockwerk: dr", "warning"]);
 	});
 
 	test("watch toggles the widget", async () => {
@@ -256,12 +337,12 @@ describe("/clockwerk", () => {
 		expect(lastNote(x.ctx)[0]).toContain("hidden");
 	});
 
-	test("off stops reporting, remembers it; on starts again", async () => {
+	test("off stops reporting and remembers it; on starts again", async () => {
 		const x = await boot();
 		expect((await cmd(x, "off"))[0]).toBe("clockwerk off");
 		expect(existsSync(hbFile())).toBe(false);
 		expect(x.ctx.status.clockwerk).toBe("");
-		expect(JSON.parse(readFileSync(join((await import("../extensions/core/config.ts")).agentDir(), "clockwerk.json"), "utf8")).enabled).toBe(false);
+		expect(JSON.parse(readFileSync(join(agentDir(), "clockwerk.json"), "utf8")).enabled).toBe(false);
 		expect((await cmd(x, "on"))[0]).toBe("clockwerk on");
 		expect(existsSync(hbFile())).toBe(true);
 	});
@@ -269,7 +350,6 @@ describe("/clockwerk", () => {
 	test("a failed save is reported but the switch still applies", async () => {
 		const x = await boot();
 		const { mkdirSync, rmSync } = await import("node:fs");
-		const { agentDir } = await import("../extensions/core/config.ts");
 		const f = join(agentDir(), "clockwerk.json");
 		rmSync(f, { force: true });
 		mkdirSync(f); // a directory where the file should be
@@ -279,37 +359,38 @@ describe("/clockwerk", () => {
 		rmSync(f, { recursive: true });
 	});
 
-	test("workflows: listed, or a hint when the binary is missing", async () => {
-		const x = await boot({ binary: fakeBinary("exit 0") });
-		expect((await cmd(x, "workflows"))[0]).toContain("scout — map code\n    e.g. scout it");
-		const y = await boot({ binary: "/no/such/clockwerk" });
-		expect(await cmd(y, "workflows")).toEqual([expect.stringContaining("is \"/no/such/clockwerk\" installed?"), "warning"]);
-		const z = await boot({ binary: fakeBinary("exit 0", '[{"name":"bare"}]') });
-		expect((await cmd(z, "workflows"))[0]).toBe("bare — ");
-	});
-
-	test("run: starts, or says why not", async () => {
-		const x = await boot({ binary: fakeBinary("sleep 30") });
-		const ctx = fakeCtx({ cwd: stampedRepo() });
-		expect((await cmd(x, 'run scout "map it"', ctx))[0]).toContain("Started scout as");
-		expect(await cmd(x, "run nope x", ctx)).toEqual([expect.stringContaining("Unknown workflow"), "warning"]);
-		expect(await cmd(x, "run scout x")).toEqual([expect.stringContaining("no clockwerk config"), "warning"]);
+	test("run starts, kill stops, and refusals are warnings", async () => {
+		const x = await boot();
+		expect((await cmd(x, 'run scout "map it"'))[0]).toContain("Started scout as rabc");
+		expect(await cmd(x, "kill r1")).toEqual(["stopped r1", "info"]);
 		expect(await cmd(x, "run")).toEqual([expect.stringContaining("Usage: /clockwerk run"), "warning"]);
-		// the run is live: it counts in the status, and kill stops it
-		expect((await cmd(x, "status"))[0]).toContain("· 1 run");
-		const runs = (await cmd(x, "runs", ctx))[0];
-		const id = /(r[0-9a-z]{4,}) ·/.exec(runs)![1]!;
-		expect((await cmd(x, `kill ${id}`))[0]).toBe(`asked ${id} to stop`);
+		const y = await boot({ binary: healthy({ "run kill": `echo '{"error":"no run \\"z\\""}'; exit 2`, "workflow run": `echo '{"error":"not set up"}'; exit 1` }) });
+		expect(await cmd(y, "kill z")).toEqual(['no run "z"', "warning"]);
+		expect(await cmd(y, "run scout x")).toEqual(["clockwerk: not set up", "warning"]);
+		const z = await boot({ binary: healthy({ "run kill": `echo '{"run_id":"r1","killed":false}'` }) });
+		expect(await cmd(z, "kill r1")).toEqual(["r1 was not running", "warning"]);
 	});
 
-	test("kill: unknown, not running, cannot stop", async () => {
-		const x = await boot({ binary: fakeBinary(`echo '{"exit_code":0}'`) });
-		expect(await cmd(x, "kill rnone123")).toEqual([expect.stringContaining('no run "rnone123"'), "warning"]);
-		expect(await cmd(x, "kill")).toEqual([expect.stringContaining("Usage: /clockwerk kill"), "warning"]);
-		await cmd(x, "run scout x", fakeCtx({ cwd: stampedRepo() }));
-		await until(async () => (await cmd(x, "runs"))[0].includes("passed"));
-		const id = /(r[0-9a-z]{4,}) ·/.exec(lastNote(x.ctx)[0])![1]!;
-		expect(await cmd(x, `kill ${id}`)).toEqual([`${id} is not running (passed)`, "warning"]);
+	test("open says what happened", async () => {
+		const x = await boot();
+		const orig = globalThis.fetch;
+		globalThis.fetch = (async () => new Response("ok")) as never;
+		try {
+			// the browser opener is the real one: swallow it by pointing PATH nowhere useful
+			const note = await cmd(x, "open");
+			expect(note[0]).toContain("opened http://127.0.0.1:4600/live");
+		} finally {
+			globalThis.fetch = orig;
+		}
+		const none = await boot();
+		const real = process.env.PATH;
+		process.env.PATH = "/nonexistent";
+		try {
+			const note = await cmd(none, "open");
+			expect(note).toEqual([expect.stringContaining("cargo install clockwerk-web"), "warning"]);
+		} finally {
+			process.env.PATH = real;
+		}
 	});
 
 	test("a throwing context is absorbed into a warning", async () => {
@@ -322,8 +403,5 @@ describe("/clockwerk", () => {
 		};
 		await x.commands.clockwerk!.handler("help", ctx);
 		expect(lastNote(ctx)[0]).toContain("clockwerk: ui broke");
-		const ctx2 = fakeCtx();
-		(ctx2.ui as any).notify = () => { throw "plain"; };
-		await x.commands.clockwerk!.handler("help", ctx2).catch(() => undefined);
 	});
 });

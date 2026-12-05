@@ -15,9 +15,12 @@ export interface RunInfo {
 	workflow: string;
 	status: "running" | "passed" | "failed" | "cancelled" | string;
 	exit_code?: number | null;
-	started_at?: number | null;
+	/** RFC 3339 text from the binary (a number is epoch ms). */
+	started_at?: string | number | null;
+	phase?: string | null;
 	request?: string;
 	error?: string | null;
+	total_tokens?: number;
 }
 
 export const working = (a: LiveAgent): boolean => a.state !== "idle" && !a.silent;
@@ -67,7 +70,9 @@ export function summary(agents: LiveAgent[]): string {
 export function formatRunInfo(r: RunInfo, now: number): string {
 	let line = `${r.run_id} · ${r.workflow} · ${r.status}`;
 	if (r.status === "failed" && typeof r.exit_code === "number") line += ` (exit ${r.exit_code})`;
-	if (typeof r.started_at === "number") line += ` · ${ago(now - r.started_at)}`;
+	const started = typeof r.started_at === "string" ? Date.parse(r.started_at) : r.started_at;
+	if (typeof started === "number" && Number.isFinite(started)) line += ` · ${ago(now - started)}`;
+	if (r.status === "running" && r.phase) line += ` · ${r.phase}`;
 	if (r.request) line += ` · "${r.request.length > 60 ? `${r.request.slice(0, 60)}…` : r.request}"`;
 	return line;
 }

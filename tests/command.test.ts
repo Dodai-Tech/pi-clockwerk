@@ -9,7 +9,7 @@ describe("parseCommand", () => {
 	});
 
 	test("simple words and their long forms", () => {
-		const table: [string, string][] = [["on", "on"], ["enable", "on"], ["off", "off"], ["disable", "off"], ["agents", "agents"], ["watch", "watch"], ["runs", "runs"], ["workflows", "workflows"], ["help", "help"], ["?", "help"]];
+		const table: [string, string][] = [["on", "on"], ["enable", "on"], ["off", "off"], ["disable", "off"], ["agents", "agents"], ["watch", "watch"], ["runs", "runs"], ["workflows", "workflows"], ["doctor", "doctor"], ["open", "open"], ["help", "help"], ["?", "help"]];
 		for (const [text, kind] of table) expect(parseCommand(text)).toEqual({ kind } as never);
 	});
 
@@ -41,7 +41,7 @@ describe("parseCommand", () => {
 describe("completions", () => {
 	test("completes the top level by prefix, every item has a label", () => {
 		expect(completions("")!.map((i) => i.label)).toContain("workflows");
-		expect(completions("o")!.map((i) => i.label)).toEqual(["on", "off"]);
+		expect(completions("o")!.map((i) => i.label)).toEqual(["open", "on", "off"]);
 		expect(completions("  RU")!.map((i) => i.value)).toEqual(["runs", "run "]);
 		for (const i of completions("")!) expect(typeof i.label).toBe("string");
 	});

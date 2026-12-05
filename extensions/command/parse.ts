@@ -8,12 +8,14 @@ export type Command =
 	| { kind: "watch" }
 	| { kind: "runs" }
 	| { kind: "workflows" }
+	| { kind: "doctor" }
+	| { kind: "open" }
 	| { kind: "run"; workflow: string; request: string }
 	| { kind: "kill"; id: string }
 	| { kind: "help" }
 	| { kind: "invalid"; message: string };
 
-export const USAGE = "Usage: /clockwerk [status] · agents · watch · runs · workflows · run <workflow> <request> · kill <id> · on · off · help";
+export const USAGE = "Usage: /clockwerk [status] · agents · watch · runs · workflows · run <workflow> <request> · kill <id> · doctor · open · on · off · help";
 
 export const HELP: string[] = [
 	"/clockwerk — agents at work and factory runs",
@@ -23,6 +25,8 @@ export const HELP: string[] = [
 	"/clockwerk workflows — workflows the clockwerk binary offers",
 	"/clockwerk run scout \"map where auth is handled; change nothing\" — start a factory run",
 	"/clockwerk kill <run id> — stop a running factory run",
+	"/clockwerk doctor — check the binary, pi, this repository and the heartbeat directory",
+	"/clockwerk open — open the web view of every agent (needs clockwerk-web)",
 	"/clockwerk on | off — report this session and offer the tools, or not",
 ];
 
@@ -49,6 +53,10 @@ export function parseCommand(args: string | undefined): Command {
 			return { kind: "runs" };
 		case "workflows":
 			return { kind: "workflows" };
+		case "doctor":
+			return { kind: "doctor" };
+		case "open":
+			return { kind: "open" };
 		case "run": {
 			const afterCmd = text.slice(cmd.length).trim();
 			const workflow = rest[0];
@@ -82,6 +90,8 @@ const TOP_LEVEL: CompletionItem[] = [
 	{ value: "workflows", label: "workflows", description: "Workflows the clockwerk binary offers" },
 	{ value: "run ", label: "run", description: "Start a factory run: /clockwerk run <workflow> <request>" },
 	{ value: "kill ", label: "kill", description: "Stop a running factory run: /clockwerk kill <run id>" },
+	{ value: "doctor", label: "doctor", description: "Check the binary, pi, this repository and the heartbeat directory" },
+	{ value: "open", label: "open", description: "Open the web view of every agent" },
 	{ value: "on", label: "on", description: "Report this session and offer the tools" },
 	{ value: "off", label: "off", description: "Stop reporting and hide the tools" },
 	{ value: "help", label: "help", description: "Show every command with examples" },

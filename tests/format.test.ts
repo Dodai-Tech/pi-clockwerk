@@ -1,74 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Heartbeat } from "../extensions/core/heartbeat.ts";
 import { activity, ago, compact, formatAgents, formatRunInfo, type LiveAgent, summary } from "../extensions/core/format.ts";
-import { pidAlive, readLive } from "../extensions/core/live.ts";
+import type { Heartbeat } from "../extensions/core/heartbeat.ts";
 
 const hb = (o: Partial<Heartbeat> = {}): Heartbeat => ({ v: 1, session: "s", pid: 10, cwd: "/w", repo: "app", branch: "main", model: "p/m", state: "idle", tool: "", prompt: "", turns: 0, toolCalls: 0, tokens: 0, startedAt: 0, lastSeen: 100_000, ...o });
 const agent = (o: Partial<LiveAgent> = {}): LiveAgent => ({ ...hb(), silent: false, ...o });
-
-const put = (dir: string, name: string, body: unknown) => writeFileSync(join(dir, name), typeof body === "string" ? body : JSON.stringify(body));
-
-describe("pidAlive", () => {
-	test("this process is alive, a huge pid is not, EPERM counts as alive", () => {
-		expect(pidAlive(process.pid)).toBe(true);
-		expect(pidAlive(2 ** 30)).toBe(false);
-		const orig = process.kill;
-		process.kill = (() => {
-			throw Object.assign(new Error("x"), { code: "EPERM" });
-		}) as never;
-		try {
-			expect(pidAlive(1)).toBe(true);
-		} finally {
-			process.kill = orig;
-		}
-	});
-
-	test("a throw without a code is dead", () => {
-		const orig = process.kill;
-		process.kill = (() => {
-			throw null;
-		}) as never;
-		try {
-			expect(pidAlive(1)).toBe(false);
-		} finally {
-			process.kill = orig;
-		}
-	});
-});
-
-describe("readLive", () => {
-	const opts = { now: 110_000, staleMs: 60_000, alive: (pid: number) => pid !== 99 };
-
-	test("a missing directory gives nothing", async () => {
-		expect(await readLive("/definitely/not/here", opts)).toEqual([]);
-	});
-
-	test("skips junk, drops dead pids (and deletes their file), marks silent, sorts", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "live-"));
-		put(dir, "a.json", hb({ session: "a", state: "idle", lastSeen: 109_000 }));
-		put(dir, "b.json", hb({ session: "b", state: "tool", tool: "bash", lastSeen: 100_000 }));
-		put(dir, "c.json", hb({ session: "c", state: "tool", lastSeen: 10_000 })); // silent
-		put(dir, "d.json", hb({ session: "d", pid: 99 })); // dead
-		put(dir, "e.json", "{ not json");
-		put(dir, "f.json", { v: 7 });
-		put(dir, "g.txt", "ignored");
-		put(dir, "h.json", hb({ session: "h", state: "idle", lastSeen: 109_000 }));
-		const got = await readLive(dir, opts);
-		expect(got.map((x) => x.session)).toEqual(["b", "a", "h", "c"]); // working, then newest, tie by session; silent not "working"
-		expect(got.find((x) => x.session === "c")!.silent).toBe(true);
-		expect(existsSync(join(dir, "d.json"))).toBe(false);
-		expect(existsSync(join(dir, "e.json"))).toBe(true);
-	});
-
-	test("the default liveness check is the real one", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "live-"));
-		put(dir, "a.json", hb({ session: "a", pid: process.pid }));
-		expect(await readLive(dir, { now: 100_000, staleMs: 1000 })).toHaveLength(1);
-	});
-});
 
 describe("formatting", () => {
 	test("ago", () => {
@@ -104,6 +39,8 @@ describe("formatting", () => {
 describe("formatRunInfo", () => {
 	test("status, exit code on failure, age, clipped request", () => {
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "running", started_at: 0 }, 5000)).toBe("x1 · scout · running · 5s");
+		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "running", started_at: "1970-01-01T00:00:05Z", phase: "build" }, 15_000)).toBe("x1 · scout · running · 10s · build");
+		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "passed", started_at: "garbage" }, 0)).toBe("x1 · scout · passed");
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "failed", exit_code: 3, request: "r".repeat(80) }, 0)).toContain("failed (exit 3) · \"rrr");
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "failed", exit_code: null }, 0)).toBe("x1 · scout · failed");
 	});

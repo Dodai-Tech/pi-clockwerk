@@ -24,7 +24,11 @@ pi install npm:pi-clockwerk
 - **Factory bridge.** The agent can hand a task to the [Clockwerk](https://github.com/sorinirimies/clockwerk-sw-factory)
   software factory and read how it ended, without the factory's code entering its context.
 
-The plugin owns no factory logic: it calls the `clockwerk` binary and reads files.
+The plugin owns no factory logic: everything it shows or starts comes from the `clockwerk-cli` binary (JSON on stdout); the only thing it writes itself is its heartbeat.
+
+## The binary
+
+The plugin finds `clockwerk-cli` in this order: the `binary` setting in `clockwerk.json`, the package `@pi-clockwerk/<os>-<cpu>` (linux x64/arm64, macOS x64/arm64, windows x64, installed with the plugin), `clockwerk-cli` on PATH, `clockwerk` on PATH. Without one the heartbeat still works and the status line says `clockwerk: no binary`; install it with `cargo install clockwerk-cli --locked`.
 
 ## Tools
 
@@ -35,7 +39,7 @@ The plugin owns no factory logic: it calls the `clockwerk` binary and reads file
 
 `clockwerk_run` refuses when the plugin is off, the repository has no clockwerk config
 (`clockwerk/clockwerk_config/clockwerk.config.yaml`, or `adws/adw_config/…` in older setups), the workflow
-is unknown, or the binary cannot start.
+is unknown, or no binary is found; the binary's own message is passed on.
 
 ## Commands
 
@@ -48,6 +52,8 @@ is unknown, or the binary cannot start.
 | `/clockwerk workflows` | workflows the `clockwerk` binary offers |
 | `/clockwerk run scout "map where auth is handled; change nothing"` | start a factory run |
 | `/clockwerk kill <run id>` | stop a running factory run |
+| `/clockwerk doctor` | check the binary, pi, this repository and the heartbeat directory |
+| `/clockwerk open` | open the web view of every agent (starts `clockwerk-web` when it is on PATH) |
 | `/clockwerk [on\|off]` | switch it (remembered across sessions) |
 | `/clockwerk help` | every command with examples |
 
@@ -57,9 +63,8 @@ Under `<pi agent dir>` (`PI_CODING_AGENT_DIR`, else `$XDG_CONFIG_HOME/pi/agent`,
 
 | Path | What |
 |---|---|
-| `clockwerk.json` | settings: `enabled`, `showStatus`, `staleSeconds` (10–600, default 60), `binary` (default empty: the binary packaged with the plugin, else `clockwerk` on PATH) |
+| `clockwerk.json` | settings: `enabled`, `showStatus`, `staleSeconds` (10–600, default 60), `binary` (default empty: automatic, see above) |
 | `clockwerk/live/<session>.json` | the heartbeat of one session; removed when the session ends |
-| `clockwerk/runs/<id>.{json,out,err,exit}` | one factory run started from here |
 
 The heartbeat format is shared with the Clockwerk dashboards (`/live` in the web app, `clockwerk live`).
 

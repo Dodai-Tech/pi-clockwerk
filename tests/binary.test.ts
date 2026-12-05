@@ -1,45 +1,120 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { packagedBinary, packageName, PLATFORMS, resolveBinary } from "../extensions/core/binary.ts";
+import { call, cli, onPath, packagedBinary, packageName, PLATFORMS, type RunFile, resolveBinary } from "../extensions/core/binary.ts";
+import { fakeCli } from "./helpers.ts";
 
 const installed = (path = "/n/@pi-clockwerk/linux-x64/package.json") => ({ resolve: () => path, exists: () => true });
+const none = { resolve: () => { throw new Error("MODULE_NOT_FOUND"); }, exists: () => false };
 
-describe("packageName", () => {
+describe("packageName and packagedBinary", () => {
 	test("the five platforms have a package, others do not", () => {
 		expect(PLATFORMS).toHaveLength(5);
 		expect(packageName("linux", "x64")).toBe("@pi-clockwerk/linux-x64");
 		expect(packageName("win32", "x64")).toBe("@pi-clockwerk/win32-x64");
 		expect(packageName("freebsd", "x64")).toBeUndefined();
-		expect(packageName("linux", "riscv64")).toBeUndefined();
 		expect(packageName()).toBeDefined();
 	});
-});
 
-describe("packagedBinary", () => {
-	test("found next to the package.json", () => {
-		expect(packagedBinary({ platform: "linux", arch: "x64", ...installed() })).toBe(join("/n/@pi-clockwerk/linux-x64", "bin", "clockwerk"));
+	test("found next to the package.json, .exe on windows", () => {
+		expect(packagedBinary({ platform: "linux", arch: "x64", ...installed() })).toBe(join("/n/@pi-clockwerk/linux-x64", "bin", "clockwerk-cli"));
+		expect(packagedBinary({ platform: "win32", arch: "x64", ...installed("/n/p/package.json") })).toBe(join("/n/p", "bin", "clockwerk-cli.exe"));
 	});
 
-	test("windows adds .exe", () => {
-		expect(packagedBinary({ platform: "win32", arch: "x64", ...installed("/n/p/package.json") })).toBe(join("/n/p", "bin", "clockwerk.exe"));
-	});
-
-	test("not installed, file missing, or unsupported platform: undefined, never a throw", () => {
-		expect(packagedBinary({ platform: "linux", arch: "x64", resolve: () => { throw new Error("MODULE_NOT_FOUND"); } })).toBeUndefined();
+	test("not installed, file missing, unsupported platform: undefined, never a throw", () => {
+		expect(packagedBinary({ platform: "linux", arch: "x64", ...none })).toBeUndefined();
 		expect(packagedBinary({ platform: "linux", arch: "x64", resolve: () => "/n/p/package.json", exists: () => false })).toBeUndefined();
 		expect(packagedBinary({ platform: "plan9", arch: "x64", ...installed() })).toBeUndefined();
-	});
-
-	test("the real lookup finds nothing here (no platform package is installed)", () => {
-		expect(packagedBinary()).toBeUndefined();
+		expect(packagedBinary()).toBeUndefined(); // the real lookup: no platform package here
 	});
 });
 
-describe("resolveBinary", () => {
-	test("config wins, then packaged, then PATH", () => {
-		const env = { platform: "linux", arch: "x64", ...installed() };
-		expect(resolveBinary(" /opt/cw ", env)).toEqual({ path: "/opt/cw", source: "config" });
-		expect(resolveBinary("", env)).toEqual({ path: join("/n/@pi-clockwerk/linux-x64", "bin", "clockwerk"), source: "packaged" });
-		expect(resolveBinary("  ", { platform: "linux", arch: "x64", resolve: () => { throw new Error("x"); } })).toEqual({ path: "clockwerk", source: "path" });
+describe("onPath and resolveBinary", () => {
+	test("PATH lookup skips empty entries, adds .exe on windows", () => {
+		const exists = (p: string) => p === join("/b", "clockwerk-cli");
+		expect(onPath("clockwerk-cli", { pathVar: `::/a:/b`, exists })).toBe(join("/b", "clockwerk-cli"));
+		expect(onPath("clockwerk-cli", { pathVar: "/a", exists })).toBeUndefined();
+		expect(onPath("x", { platform: "win32", pathVar: "C:\\a", exists: (p) => p.endsWith("x.exe") })).toContain("x.exe");
+		expect(onPath("x", { pathVar: "" , exists: () => true })).toBeUndefined();
+		expect(onPath("definitely-not-a-binary-xyz")).toBeUndefined();
+	});
+
+	test("setting, then packaged, then clockwerk-cli on PATH, then clockwerk on PATH, then nothing", () => {
+		const env = { platform: "linux", arch: "x64", pathVar: "/p" };
+		expect(resolveBinary(" /opt/cw ", { ...env, ...installed() })).toEqual({ path: "/opt/cw", source: "config" });
+		expect(resolveBinary("", { ...env, ...installed() })).toEqual({ path: join("/n/@pi-clockwerk/linux-x64", "bin", "clockwerk-cli"), source: "packaged" });
+		const both = (p: string) => p === join("/p", "clockwerk-cli") || p === join("/p", "clockwerk");
+		expect(resolveBinary("", { ...env, resolve: none.resolve, exists: both })).toEqual({ path: join("/p", "clockwerk-cli"), source: "path" });
+		expect(resolveBinary("", { ...env, resolve: none.resolve, exists: (p) => p === join("/p", "clockwerk") })).toEqual({ path: join("/p", "clockwerk"), source: "path" });
+		expect(resolveBinary("", { ...env, ...none })).toBeUndefined();
+	});
+});
+
+describe("call", () => {
+	const ran = (r: Partial<{ stdout: string; stderr: string; code: number }>): RunFile => async () => ({ stdout: "", stderr: "", code: 0, ...r });
+
+	test("parses JSON and appends --json", async () => {
+		let seen: string[] = [];
+		const run: RunFile = async (_f, args) => {
+			seen = args;
+			return { stdout: '{"a":1}', stderr: "", code: 0 };
+		};
+		expect(await call("b", ["live"], {}, run)).toEqual({ ok: true, data: { a: 1 } });
+		expect(seen).toEqual(["live", "--json"]);
+	});
+
+	test("a failing exit with {error} gives that message and the code", async () => {
+		expect(await call("b", ["x"], {}, ran({ stdout: '{"error":"no run"}', code: 2 }))).toEqual({ ok: false, code: 2, error: "no run" });
+		expect(await call("b", ["x"], {}, ran({ stdout: "{}", stderr: " boom ", code: 1 }))).toEqual({ ok: false, code: 1, error: "boom" });
+		expect(await call("b", ["x"], {}, ran({ stdout: "[]", code: 3 }))).toEqual({ ok: false, code: 3, error: "exit 3" });
+		expect(await call("b", ["x"], {}, ran({ stdout: "null", code: 3 }))).toMatchObject({ ok: false, error: "exit 3" });
+	});
+
+	test("no JSON on stdout is an error, with stderr when there is some", async () => {
+		expect(await call("b", ["x"], {}, ran({ stdout: "oops", stderr: "usage" }))).toEqual({ ok: false, code: 0, error: "usage" });
+		expect(await call("b", ["x"], {}, ran({ stdout: "" }))).toMatchObject({ ok: false, error: "b printed no JSON (exit 0)" });
+	});
+
+	test("a missing binary or a spawn failure never throws", async () => {
+		const r = await call("/no/such/clockwerk-cli", ["x"]);
+		expect(r).toMatchObject({ ok: false });
+		expect(!r.ok && r.error).toContain("could not run /no/such/clockwerk-cli (ENOENT)");
+		const odd = await call("b", ["x"], {}, async () => { throw new Error("kaput"); });
+		expect(!odd.ok && odd.error).toContain("kaput");
+		const str = await call("b", ["x"], {}, async () => { throw "plain"; });
+		expect(!str.ok && str.error).toContain("plain");
+	});
+
+	test("a slow binary times out", async () => {
+		const bin = fakeCli({ live: "sleep 5" });
+		const r = await call(bin, ["live"], { timeoutMs: 100 });
+		expect(r.ok).toBe(false);
+	});
+});
+
+describe("typed wrappers against a fake binary", () => {
+	const bin = fakeCli({
+		live: `echo '[{"session":"s"}]'`,
+		"workflow list": `echo '[{"name":"scout","description":"d","example":"e"}]'`,
+		"workflow run": `echo '{"run_id":"abc"}'`,
+		"run list": `echo '[{"run_id":"a","workflow":"scout","status":"running"}]'`,
+		"run status": `echo '{"error":"no run"}'; exit 2`,
+		"run kill": `echo '{"run_id":"abc","killed":true}'`,
+		doctor: `echo '{"version":"1","pi":true,"stamped":true,"database":true,"live_dir":true,"problems":[]}'`,
+	});
+
+	test("each wrapper calls its command and returns the JSON", async () => {
+		expect((await cli.live(bin)).ok).toBe(true);
+		expect(await cli.workflows(bin)).toMatchObject({ ok: true });
+		expect(await cli.runStart(bin, "scout", "-x y")).toEqual({ ok: true, data: { run_id: "abc" } });
+		expect(await cli.runList(bin, 5)).toMatchObject({ ok: true });
+		expect(await cli.runStatus(bin, "x")).toEqual({ ok: false, code: 2, error: "no run" });
+		expect(await cli.runKill(bin, "abc")).toMatchObject({ ok: true, data: { killed: true } });
+		expect(await cli.doctor(bin)).toMatchObject({ ok: true });
+	});
+
+	test("run start puts -- before the request so it may start with a dash", async () => {
+		const logged = fakeCli({ "workflow run": `echo "$@" >> "$0.log"; echo '{"run_id":"abc"}'` });
+		await cli.runStart(logged, "scout", "-x y");
+		expect((await Bun.file(`${logged}.log`).text()).trim()).toBe("workflow run --detach -- scout -x y --json");
 	});
 });

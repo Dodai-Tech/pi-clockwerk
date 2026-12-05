@@ -1,30 +1,35 @@
 /**
  * pi-clockwerk: Dashboard of every pi agent at work, and a bridge that hands tasks to the Clockwerk software factory
  *
- * Pure logic lives in core/ and command/ (tested directly). This file only wires it to pi:
- * heartbeat hooks, the clockwerk_run / clockwerk_status tools, the /clockwerk command, the status line
- * and the live widget. Every hook fails open: a throwing handler would block the tool in pi.
+ * The plugin owns no logic but its own heartbeat: everything it shows or starts comes from the
+ * `clockwerk-cli` binary (core/binary.ts), formatted by core/format.ts. This file only wires pi:
+ * heartbeat hooks, the tools, /clockwerk, the status line and the widget. Every hook fails open:
+ * a throwing handler would block the tool in pi.
  */
+import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { completions, HELP, parseCommand } from "./command/parse.ts";
-import { resolveBinary } from "./core/binary.ts";
-import { type Config, DEFAULT_CONFIG, readConfig, saveConfig } from "./core/config.ts";
+import { type ResolvedBinary, cli, resolveBinary } from "./core/binary.ts";
+import { type Config, DEFAULT_CONFIG, agentDir, readConfig, saveConfig } from "./core/config.ts";
+import { type LiveAgent, type RunInfo, formatAgents, formatRunInfo, summary } from "./core/format.ts";
 import { clip, gitInfo, liveDir, Reporter } from "./core/heartbeat.ts";
-import { formatAgents, type LiveAgent, summary } from "./core/format.ts";
-import { pidAlive, readLive } from "./core/live.ts";
-import { findRun, formatRun, isStamped, killRun, listRuns, listWorkflows, runsDir, startRun, tail } from "./core/runs.ts";
+import { openWeb } from "./core/web.ts";
 
 export const RUN_DESCRIPTION =
 	"Hand a task to the Clockwerk software factory: starts a workflow (scout, plan, build, review...) as a background process in the current repository. Agents with tools edit files there, so do not edit the same files meanwhile. Returns a run id at once; check it with clockwerk_status. Needs a repo set up with clockwerk.";
 export const STATUS_DESCRIPTION =
-	"Say how Clockwerk factory runs ended (passed or failed, with the last error lines) and which pi agents are working now. Pass id for one run. Never returns code.";
+	"Say how Clockwerk factory runs ended (passed or failed, with the error) and which pi agents are working now. Pass id for one run. Never returns code.";
+
+export const NO_BINARY =
+	'clockwerk-cli was not found. It ships with pi-clockwerk on linux, macOS and windows x64/arm64 (reinstall the plugin), or install it with: cargo install clockwerk-cli --locked, or set "binary" in clockwerk.json.';
 
 const WIDGET = "clockwerk";
 const TICK_MS = 2000;
+const REFRESH_MS = 5000;
 
-export const statusText = (c: Config, agents: LiveAgent[], running: number): string =>
-	c.enabled ? `clockwerk: ${summary(agents)}${running > 0 ? ` · ${running} run${running === 1 ? "" : "s"}` : ""}` : "clockwerk: off";
+export const statusText = (c: Config, agents: LiveAgent[], running: number, hasBinary = true): string =>
+	!c.enabled ? "clockwerk: off" : !hasBinary ? "clockwerk: no binary" : `clockwerk: ${summary(agents)}${running > 0 ? ` · ${running} run${running === 1 ? "" : "s"}` : ""}`;
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} });
 
@@ -44,10 +49,13 @@ export default function (pi: ExtensionAPI) {
 	let watching = false;
 	let ui: UI | undefined;
 	let sessionId = "";
+	let cwd = process.cwd();
+	let agents: LiveAgent[] = [];
+	let running = 0;
+	let refreshing = false;
+	let lastRefresh = 0;
 
-	const binary = () => resolveBinary(config.binary).path;
-	const live = () => readLive(liveDir(), { now: Date.now(), staleMs: config.staleSeconds * 1000 });
-	const runsRunning = async () => (await listRuns(runsDir(), pidAlive, 50)).filter((r) => r.state === "running").length;
+	const binary = (): ResolvedBinary | undefined => resolveBinary(config.binary);
 
 	/** Hooks must never throw. */
 	const safe =
@@ -61,17 +69,30 @@ export default function (pi: ExtensionAPI) {
 			return undefined;
 		};
 
-	const refresh = async () => {
+	const draw = () => {
 		if (!ui) return;
-		if (!config.enabled) {
-			ui.setStatus("clockwerk", "");
-			ui.setWidget?.(WIDGET, undefined);
-			return;
+		const hasBinary = !!binary();
+		ui.setStatus("clockwerk", config.enabled && config.showStatus ? statusText(config, agents, running, hasBinary) : "");
+		ui.setWidget?.(WIDGET, config.enabled && watching && hasBinary ? formatAgents(agents, Date.now(), sessionId) : undefined);
+	};
+
+	/** Ask the binary, then redraw. One call at a time; a missing binary or a failed call keeps the last picture. */
+	const refresh = async () => {
+		if (refreshing) return;
+		refreshing = true;
+		try {
+			const bin = binary();
+			if (config.enabled && bin) {
+				const live = await cli.live(bin.path);
+				if (live.ok) agents = live.data;
+				const runs = await cli.runList(bin.path, 20, { cwd });
+				if (runs.ok) running = runs.data.filter((r) => r.status === "running").length;
+			}
+			lastRefresh = Date.now();
+			draw();
+		} finally {
+			refreshing = false;
 		}
-		const agents = await live();
-		if (config.showStatus) ui.setStatus("clockwerk", statusText(config, agents, await runsRunning()));
-		else ui.setStatus("clockwerk", "");
-		ui.setWidget?.(WIDGET, watching ? formatAgents(agents, Date.now(), sessionId) : undefined);
 	};
 
 	const stopTimer = () => {
@@ -81,6 +102,7 @@ export default function (pi: ExtensionAPI) {
 
 	const startReporting = async (ctx: Ctx) => {
 		ui = ctx.ui;
+		cwd = ctx.cwd;
 		sessionId = ctx.sessionManager.getSessionId();
 		const git = await gitInfo(ctx.cwd);
 		reporter = new Reporter(liveDir(), {
@@ -90,13 +112,15 @@ export default function (pi: ExtensionAPI) {
 			repo: git.repo,
 			branch: git.branch,
 			model: ctx.model?.provider && ctx.model.id ? `${ctx.model.provider}/${ctx.model.id}` : (ctx.model?.id ?? ""),
+			...(process.env.CLOCKWERK_RUN_ID ? { runId: process.env.CLOCKWERK_RUN_ID.slice(0, 100) } : {}),
+			...(process.env.CLOCKWERK_AGENT ? { agent: process.env.CLOCKWERK_AGENT.slice(0, 100) } : {}),
 		});
 		await reporter.update();
 		stopTimer();
 		timer = setInterval(
 			safe(async () => {
 				if (reporter && Date.now() - reporter.current.lastSeen >= (config.staleSeconds / 3) * 1000) await reporter.touch();
-				await refresh();
+				if (Date.now() - lastRefresh >= REFRESH_MS) await refresh();
 			}),
 			TICK_MS,
 		);
@@ -111,30 +135,36 @@ export default function (pi: ExtensionAPI) {
 		await r?.stop();
 	};
 
-	/** Shared by the tool and the command: every refusal is an Error with an instruction. */
-	const launch = async (cwd: string, workflow: string, request: string): Promise<string> => {
-		if (!config.enabled) throw new Error("clockwerk is off. Ask the user to run /clockwerk on.");
-		if (!isStamped(cwd)) throw new Error(`${cwd} has no clockwerk config. Set the repository up first (see the clockwerk docs), then retry.`);
-		const known = await listWorkflows(binary());
-		if (known.length > 0 && !known.some((w) => w.name === workflow)) throw new Error(`Unknown workflow "${workflow}". Available: ${known.map((w) => w.name).join(", ")}.`);
-		const run = await startRun(runsDir(), { binary: binary(), workflow, request, cwd });
-		return `Started ${workflow} as ${run.id}. Do not edit the same files meanwhile; check with clockwerk_status.`;
+	/** The binary, or an Error saying how to get it. */
+	const need = (): ResolvedBinary => {
+		const b = binary();
+		if (!b) throw new Error(NO_BINARY);
+		return b;
 	};
 
-	const statusReport = async (id?: string): Promise<string> => {
-		const dir = runsDir();
+	const runLines = async (r: RunInfo): Promise<string[]> => [formatRunInfo(r, Date.now()), ...(r.status === "failed" && r.error ? [`  ${r.error.split("\n").slice(-5).join("\n  ")}`] : [])];
+
+	const launch = async (dir: string, workflow: string, request: string): Promise<string> => {
+		if (!config.enabled) throw new Error("clockwerk is off. Ask the user to run /clockwerk on.");
+		const res = await cli.runStart(need().path, workflow, request, { cwd: dir });
+		if (!res.ok) throw new Error(res.error);
+		return `Started ${workflow} as ${res.data.run_id}. Do not edit the same files meanwhile; check with clockwerk_status.`;
+	};
+
+	const statusReport = async (dir: string, id?: string): Promise<string> => {
+		const bin = need().path;
 		const lines: string[] = [];
-		const statuses = id ? [await findRun(dir, id, pidAlive)].filter((s) => !!s) : await listRuns(dir, pidAlive, 5);
-		if (id && statuses.length === 0) throw new Error(`No run "${id}". Use clockwerk_status without id to list runs.`);
-		for (const s of statuses) {
-			lines.push(formatRun(s, Date.now()));
-			if (s.state === "failed") {
-				const err = await tail(dir, s.run.id);
-				if (err) lines.push(...err.split("\n").map((l) => `  ${l}`));
-			}
+		if (id) {
+			const r = await cli.runStatus(bin, id, { cwd: dir });
+			if (!r.ok) throw new Error(r.error);
+			lines.push(...(await runLines(r.data)));
+		} else {
+			const r = await cli.runList(bin, 5, { cwd: dir });
+			if (r.ok) for (const run of r.data) lines.push(...(await runLines(run)));
+			if (lines.length === 0) lines.push("no runs yet");
 		}
-		if (statuses.length === 0) lines.push("no runs yet");
-		lines.push("", ...formatAgents(await live(), Date.now(), sessionId));
+		const live = await cli.live(bin);
+		lines.push("", ...(live.ok ? formatAgents(live.data, Date.now(), sessionId) : [`agents unavailable: ${live.error}`]));
 		return lines.join("\n");
 	};
 
@@ -144,9 +174,10 @@ export default function (pi: ExtensionAPI) {
 			const { config: loaded, problem } = await readConfig();
 			config = loaded;
 			ui = ctx.ui;
+			cwd = ctx.cwd;
 			if (problem) ctx.ui.notify(`clockwerk: ${problem}; using the defaults`, "warning");
 			if (config.enabled) await startReporting(ctx);
-			else await refresh();
+			else draw();
 		}),
 	);
 	pi.on(
@@ -199,23 +230,25 @@ export default function (pi: ExtensionAPI) {
 		label: "Clockwerk status",
 		description: STATUS_DESCRIPTION,
 		parameters: Type.Object({ id: Type.Optional(Type.String({ description: "A run id from clockwerk_run." })) }),
-		async execute(_id: string, params: { id?: string }) {
-			return text(await statusReport(params?.id));
+		async execute(_id: string, params: { id?: string }, _signal: unknown, _update: unknown, ctx: Ctx) {
+			return text(await statusReport(ctx?.cwd ?? cwd, params?.id));
 		},
 	} as never);
 
 	pi.registerCommand("clockwerk", {
-		description: "Clockwerk: status, agents, watch, runs, workflows, run, kill, on, off, help",
+		description: "Clockwerk: status, agents, watch, runs, workflows, run, kill, doctor, open, on, off, help",
 		getArgumentCompletions: (prefix: string) => completions(prefix),
 		handler: async (args: string, ctx: Ctx) => {
 			const cmd = parseCommand(args);
 			ui = ctx.ui;
+			cwd = ctx.cwd;
 			const say = (t: string, level = "info") => ctx.ui.notify(t, level);
 			try {
 				switch (cmd.kind) {
 					case "status": {
-						const agents = await live();
-						say(`${statusText(config, agents, await runsRunning())}\nbinary: ${resolveBinary(config.binary).source} (${binary()}) · stale after ${config.staleSeconds}s`);
+						await refresh();
+						const b = binary();
+						say(`${statusText(config, agents, running, !!b)}\nbinary: ${b ? `${b.source} (${b.path})` : "none"} · stale after ${config.staleSeconds}s`, b ? "info" : "warning");
 						return;
 					}
 					case "on":
@@ -227,37 +260,57 @@ export default function (pi: ExtensionAPI) {
 							say(`clockwerk: could not save the setting (${(error as Error)?.message ?? String(error)}); it applies to this session only`, "warning");
 						}
 						if (config.enabled) await startReporting(ctx);
-						else await stopReporting();
-						await refresh();
+						else {
+							await stopReporting();
+							draw();
+						}
 						say(`clockwerk ${config.enabled ? "on" : "off"}`);
 						return;
 					}
-					case "agents":
-						say(formatAgents(await live(), Date.now(), sessionId).join("\n"));
+					case "agents": {
+						const live = await cli.live(need().path);
+						if (!live.ok) throw new Error(live.error);
+						agents = live.data;
+						say(formatAgents(agents, Date.now(), sessionId).join("\n"));
 						return;
+					}
 					case "watch":
 						watching = !watching;
 						await refresh();
+						draw();
 						say(`clockwerk: live list ${watching ? "shown" : "hidden"}`);
 						return;
 					case "runs": {
-						const runs = await listRuns(runsDir(), pidAlive);
-						say(runs.length ? runs.map((r) => formatRun(r, Date.now())).join("\n") : "no runs yet");
+						const r = await cli.runList(need().path, 10, { cwd: ctx.cwd });
+						if (!r.ok) throw new Error(r.error);
+						say(r.data.length ? r.data.map((x) => formatRunInfo(x, Date.now())).join("\n") : "no runs yet");
 						return;
 					}
 					case "workflows": {
-						const w = await listWorkflows(binary());
-						say(w.length ? w.map((x) => `${x.name} — ${x.description}${x.example ? `\n    e.g. ${x.example}` : ""}`).join("\n") : `no workflows: is "${binary()}" installed? (cargo install clockwerk --locked, or set "binary" in clockwerk.json)`, w.length ? "info" : "warning");
+						const w = await cli.workflows(need().path);
+						if (!w.ok) throw new Error(w.error);
+						say(w.data.map((x) => `${x.name} — ${x.description}${x.example ? `\n    e.g. ${x.example}` : ""}`).join("\n"));
 						return;
 					}
 					case "run":
 						say(await launch(ctx.cwd, cmd.workflow, cmd.request));
 						return;
 					case "kill": {
-						const s = await findRun(runsDir(), cmd.id, pidAlive);
-						if (!s) return say(`no run "${cmd.id}" (see /clockwerk runs)`, "warning");
-						if (s.state !== "running") return say(`${cmd.id} is not running (${s.state})`, "warning");
-						say(killRun(s.run) ? `asked ${cmd.id} to stop` : `could not stop ${cmd.id}`);
+						const r = await cli.runKill(need().path, cmd.id, { cwd: ctx.cwd });
+						if (!r.ok) return say(r.error, "warning");
+						say(r.data.killed ? `stopped ${cmd.id}` : `${cmd.id} was not running`, r.data.killed ? "info" : "warning");
+						return;
+					}
+					case "doctor": {
+						const d = await cli.doctor(need().path, { cwd: ctx.cwd });
+						if (!d.ok) throw new Error(d.error);
+						const mark = (b: boolean) => (b ? "ok" : "MISSING");
+						say([`clockwerk-cli ${d.data.version} (${binary()?.source})`, `pi: ${mark(d.data.pi)}`, `repository set up: ${mark(d.data.stamped)}`, `database: ${mark(d.data.database)}`, `heartbeat directory: ${mark(d.data.live_dir)}`, ...d.data.problems.map((p) => `! ${p}`)].join("\n"), d.data.problems.length ? "warning" : "info");
+						return;
+					}
+					case "open": {
+						const res = await openWeb(join(agentDir(), "clockwerk", "web"));
+						say(res.ok ? `opened ${res.url}${res.started ? " (started clockwerk-web)" : ""}` : res.error, res.ok ? "info" : "warning");
 						return;
 					}
 					case "help":
@@ -273,4 +326,3 @@ export default function (pi: ExtensionAPI) {
 		},
 	} as never);
 }
-

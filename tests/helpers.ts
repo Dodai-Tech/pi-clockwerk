@@ -5,6 +5,7 @@ import { join } from "node:path";
 import ext from "../extensions/clockwerk.ts";
 import { agentDir } from "../extensions/core/config.ts";
 
+
 type Handler = (event: any, ctx: any) => Promise<any> | any;
 export type Command = { description: string; handler: (args: string, ctx: any) => Promise<void>; getArgumentCompletions: (p: string) => { value: string; label: string }[] | null };
 export type Tool = { name: string; description: string; parameters: unknown; execute: (id: string, params: any, signal: unknown, update: unknown, ctx: any) => Promise<{ content: { type: string; text: string }[] }> };
@@ -55,29 +56,19 @@ export function writeConfig(c: Record<string, unknown>) {
 	writeFileSync(join(agentDir(), "clockwerk.json"), JSON.stringify(c));
 }
 
-/** A `#!/bin/sh` stand-in for the clockwerk binary: `workflow list` prints the list, anything else runs `body`. */
-export function fakeBinary(body: string, workflows = '[{"name":"scout","description":"map code","example":"scout it"}]') {
-	const bin = join(tmp("bin-"), "clockwerk");
-	writeFileSync(bin, `#!/bin/sh\nif [ "$1" = workflow ] && [ "$2" = list ]; then echo '${workflows}'; exit 0; fi\n${body}\n`);
+/**
+ * A `#!/bin/sh` stand-in for `clockwerk-cli`. `cases` maps the first two arguments (`live`,
+ * `workflow list`, `run status`, `doctor`...) to a shell body; an unlisted command exits 1 with an error.
+ */
+export function fakeCli(cases: Record<string, string>) {
+	const bin = join(tmp("bin-"), "clockwerk-cli");
+	const arms = Object.entries(cases).map(([k, body]) => {
+		const words = k.split(" ");
+		return `  "${words[0]} ${words[1] ?? "--json"}") ${body} ;;`;
+	});
+	writeFileSync(bin, `#!/bin/sh\ncase "$1 $2" in\n${arms.join("\n")}\n  *) echo '{"error":"unexpected: '"$*"'"}'; exit 1 ;;\nesac\n`);
 	chmodSync(bin, 0o755);
 	return bin;
 }
 
-/** A repository the factory accepts. */
-export function stampedRepo() {
-	const d = tmp("repo-");
-	mkdirSync(join(d, "clockwerk", "clockwerk_config"), { recursive: true });
-	writeFileSync(join(d, "clockwerk", "clockwerk_config", "clockwerk.config.yaml"), "");
-	return d;
-}
-
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-export async function until(fn: () => Promise<boolean> | boolean, ms = 5000) {
-	const end = Date.now() + ms;
-	while (Date.now() < end) {
-		if (await fn()) return;
-		await sleep(30);
-	}
-	throw new Error("condition not met in time");
-}

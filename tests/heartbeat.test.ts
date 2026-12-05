@@ -185,3 +185,17 @@ describe("Reporter", () => {
 		await r.touch();
 	});
 });
+
+describe("run link", () => {
+	test("runId and agent survive sanitizing and are dropped when empty", () => {
+		expect(sanitizeHeartbeat({ ...base, runId: "r1", agent: "builder" })).toMatchObject({ runId: "r1", agent: "builder" });
+		expect(sanitizeHeartbeat({ ...base, runId: "", agent: 5 })).not.toHaveProperty("runId");
+	});
+
+	test("the reporter writes them from its init", async () => {
+		const dir = tmp("hb-");
+		const r = new Reporter(dir, { session: "s1", pid: 1, cwd: "/", repo: "r", branch: "", model: "", runId: "r9", agent: "scout" });
+		await r.update();
+		expect(JSON.parse(readFileSync(join(dir, "s1.json"), "utf8"))).toMatchObject({ runId: "r9", agent: "scout" });
+	});
+});

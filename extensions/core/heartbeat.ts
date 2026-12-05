@@ -37,6 +37,10 @@ export interface Heartbeat {
 	startedAt: number;
 	/** Epoch milliseconds of the last sign of life. */
 	lastSeen: number;
+	/** The factory run this session belongs to (`CLOCKWERK_RUN_ID`), when a run started it. */
+	runId?: string;
+	/** The factory agent role (`CLOCKWERK_AGENT`). */
+	agent?: string;
 }
 
 export const liveDir = (dir: string = agentDir()): string => join(dir, "clockwerk", "live");
@@ -70,7 +74,7 @@ export function sanitizeHeartbeat(raw: unknown): Heartbeat | undefined {
 	if (typeof raw.pid !== "number" || !Number.isInteger(raw.pid) || raw.pid <= 0) return undefined;
 	if (!isNum(raw.startedAt) || !isNum(raw.lastSeen)) return undefined;
 	const state: AgentState = raw.state === "thinking" || raw.state === "tool" || raw.state === "idle" ? raw.state : "idle";
-	return {
+	const hb: Heartbeat = {
 		v: 1,
 		session: raw.session.slice(0, 500),
 		pid: raw.pid,
@@ -87,6 +91,9 @@ export function sanitizeHeartbeat(raw: unknown): Heartbeat | undefined {
 		startedAt: raw.startedAt,
 		lastSeen: raw.lastSeen,
 	};
+	if (str(raw.runId)) hb.runId = str(raw.runId);
+	if (str(raw.agent)) hb.agent = str(raw.agent);
+	return hb;
 }
 
 let tmpCounter = 0;
@@ -162,7 +169,7 @@ export class Reporter {
 
 	constructor(
 		private readonly dir: string,
-		init: Pick<Heartbeat, "session" | "pid" | "cwd" | "repo" | "branch" | "model">,
+		init: Pick<Heartbeat, "session" | "pid" | "cwd" | "repo" | "branch" | "model"> & { runId?: string; agent?: string },
 		private readonly now: () => number = Date.now,
 	) {
 		const t = now();
