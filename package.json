@@ -1,0 +1,47 @@
+{
+  "name": "pi-clockwerk",
+  "version": "0.1.0",
+  "description": "Dashboard of every pi agent at work, and a bridge that hands tasks to the Clockwerk software factory",
+  "keywords": [
+    "pi-package",
+    "pi-extension"
+  ],
+  "license": "MIT",
+  "author": "Sorin Albu-Irimies",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sorinirimies/pi-clockwerk.git"
+  },
+  "homepage": "https://github.com/sorinirimies/pi-clockwerk#readme",
+  "files": [
+    "extensions",
+    "README.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/clockwerk.ts"
+    ]
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "audit": "bun audit",
+    "fuzz": "nu scripts/ci/fuzz.nu",
+    "check": "nu scripts/ci/quality_gate.nu"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "overrides": {
+    "undici": "8.14.0",
+    "minimatch": "11.0.10",
+    "cross-spawn": "7.1.2",
+    "@stablelib/ed25519": "2.1.1"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.4.0",
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  }
+}
