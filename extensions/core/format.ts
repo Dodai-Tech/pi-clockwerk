@@ -1,0 +1,73 @@
+/**
+ * Display only: turn the JSON of `clockwerk-cli` (live agents, run status; see contract.md) into lines.
+ * No I/O here, so it survives the move of reading and running into the binary.
+ */
+import type { Heartbeat } from "./heartbeat.ts";
+
+export interface LiveAgent extends Heartbeat {
+	/** No heartbeat for longer than the stale limit, though the process is alive. */
+	silent: boolean;
+}
+
+/** `clockwerk-cli run status --json` (contract.md §2). */
+export interface RunInfo {
+	run_id: string;
+	workflow: string;
+	status: "running" | "passed" | "failed" | "cancelled" | string;
+	exit_code?: number | null;
+	started_at?: number | null;
+	request?: string;
+	error?: string | null;
+}
+
+export const working = (a: LiveAgent): boolean => a.state !== "idle" && !a.silent;
+
+export const ago = (ms: number): string => {
+	if (!(ms >= 1000)) return "now";
+	const s = Math.floor(ms / 1000);
+	if (s < 60) return `${s}s`;
+	const m = Math.floor(s / 60);
+	if (m < 60) return `${m}m`;
+	const h = Math.floor(m / 60);
+	if (h < 48) return `${h}h`;
+	return `${Math.floor(h / 24)}d`;
+};
+
+const oneDecimal = (n: number): string => n.toFixed(1).replace(/\.0$/, "");
+
+export const compact = (n: number): string => {
+	if (n < 1000) return String(Math.trunc(n));
+	if (n < 1e6) return `${oneDecimal(n / 1000)}k`;
+	return `${oneDecimal(n / 1e6)}M`;
+};
+
+export const activity = (a: LiveAgent): string => {
+	if (a.silent) return "silent";
+	if (a.state === "tool") return `tool ${a.tool || "?"}`;
+	return a.state;
+};
+
+export function formatAgents(agents: LiveAgent[], now: number, self?: string): string[] {
+	if (agents.length === 0) return ["no agents reporting"];
+	return agents.map((a) => {
+		const marker = `${working(a) ? "▶" : "·"}${a.session === self ? "(this)" : ""}`;
+		const where = a.repo ? `${a.repo}${a.branch ? `@${a.branch}` : ""}` : a.cwd;
+		const line = `${marker} ${where} · ${a.model || "?"} · ${activity(a)} · ${a.turns} turns · ${compact(a.tokens)} tok · ${ago(now - a.startedAt)} up`;
+		return a.prompt ? `${line} · "${a.prompt}"` : line;
+	});
+}
+
+export function summary(agents: LiveAgent[]): string {
+	const n = agents.length;
+	const w = agents.filter(working).length;
+	return `${n} agent${n === 1 ? "" : "s"}${w > 0 ? `, ${w} working` : ""}`;
+}
+
+/** One line for a run, from the CLI's JSON. */
+export function formatRunInfo(r: RunInfo, now: number): string {
+	let line = `${r.run_id} · ${r.workflow} · ${r.status}`;
+	if (r.status === "failed" && typeof r.exit_code === "number") line += ` (exit ${r.exit_code})`;
+	if (typeof r.started_at === "number") line += ` · ${ago(now - r.started_at)}`;
+	if (r.request) line += ` · "${r.request.length > 60 ? `${r.request.slice(0, 60)}…` : r.request}"`;
+	return line;
+}

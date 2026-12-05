@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Heartbeat } from "../extensions/core/heartbeat.ts";
-import { activity, ago, compact, formatAgents, type LiveAgent, pidAlive, readLive, summary } from "../extensions/core/live.ts";
+import { activity, ago, compact, formatAgents, formatRunInfo, type LiveAgent, summary } from "../extensions/core/format.ts";
+import { pidAlive, readLive } from "../extensions/core/live.ts";
 
 const hb = (o: Partial<Heartbeat> = {}): Heartbeat => ({ v: 1, session: "s", pid: 10, cwd: "/w", repo: "app", branch: "main", model: "p/m", state: "idle", tool: "", prompt: "", turns: 0, toolCalls: 0, tokens: 0, startedAt: 0, lastSeen: 100_000, ...o });
 const agent = (o: Partial<LiveAgent> = {}): LiveAgent => ({ ...hb(), silent: false, ...o });
@@ -97,5 +98,13 @@ describe("formatting", () => {
 		expect(summary([])).toBe("0 agents");
 		expect(summary([agent()])).toBe("1 agent");
 		expect(summary([agent({ state: "tool" }), agent({ state: "thinking" }), agent({ state: "tool", silent: true })])).toBe("3 agents, 2 working");
+	});
+});
+
+describe("formatRunInfo", () => {
+	test("status, exit code on failure, age, clipped request", () => {
+		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "running", started_at: 0 }, 5000)).toBe("x1 · scout · running · 5s");
+		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "failed", exit_code: 3, request: "r".repeat(80) }, 0)).toContain("failed (exit 3) · \"rrr");
+		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "failed", exit_code: null }, 0)).toBe("x1 · scout · failed");
 	});
 });

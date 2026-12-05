@@ -11,7 +11,8 @@ import { completions, HELP, parseCommand } from "./command/parse.ts";
 import { resolveBinary } from "./core/binary.ts";
 import { type Config, DEFAULT_CONFIG, readConfig, saveConfig } from "./core/config.ts";
 import { clip, gitInfo, liveDir, Reporter } from "./core/heartbeat.ts";
-import { formatAgents, type LiveAgent, pidAlive, readLive, summary } from "./core/live.ts";
+import { formatAgents, type LiveAgent, summary } from "./core/format.ts";
+import { pidAlive, readLive } from "./core/live.ts";
 import { findRun, formatRun, isStamped, killRun, listRuns, listWorkflows, runsDir, startRun, tail } from "./core/runs.ts";
 
 export const RUN_DESCRIPTION =
