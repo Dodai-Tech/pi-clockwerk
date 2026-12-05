@@ -16,16 +16,59 @@ A [pi](https://github.com/earendil-works/pi-coding-agent) extension.
 pi install npm:pi-clockwerk
 ```
 
-## Use
+## What it does
+
+- **Live agents.** Every pi session with this extension writes a small heartbeat file saying what it is
+  doing (idle, thinking, running a tool), in which repo and branch, with which model. `/clockwerk agents`
+  lists them; the status line shows `clockwerk: 3 agents, 1 working · 1 run`.
+- **Factory bridge.** The agent can hand a task to the [Clockwerk](https://github.com/sorinirimies/clockwerk-sw-factory)
+  software factory and read how it ended, without the factory's code entering its context.
+
+The plugin owns no factory logic: it calls the `clockwerk` binary and reads files.
+
+## Tools
+
+| Tool | What |
+|---|---|
+| `clockwerk_run` `{ workflow, request }` | start a workflow in the current repository as a background process; returns a run id at once |
+| `clockwerk_status` `{ id? }` | pass or fail of recent runs (failed ones with the last error lines) and the agents working now |
+
+`clockwerk_run` refuses when the plugin is off, the repository has no clockwerk config
+(`clockwerk/clockwerk_config/clockwerk.config.yaml`, or `adws/adw_config/…` in older setups), the workflow
+is unknown, or the binary cannot start.
+
+## Commands
 
 | Command | |
 |---|---|
-| `/clockwerk` or `/clockwerk status` | show the settings |
+| `/clockwerk` or `/clockwerk status` | on/off, agents, running runs |
+| `/clockwerk agents` | every pi session reporting, and what it is doing |
+| `/clockwerk watch` | show or hide the live agent list above the editor |
+| `/clockwerk runs` | recent factory runs and how they ended |
+| `/clockwerk workflows` | workflows the `clockwerk` binary offers |
+| `/clockwerk run scout "map where auth is handled; change nothing"` | start a factory run |
+| `/clockwerk kill <run id>` | stop a running factory run |
 | `/clockwerk [on\|off]` | switch it (remembered across sessions) |
-| `/clockwerk level <1-100>` | sample number setting |
-| `/clockwerk hello [name]` | sample command: replace it |
+| `/clockwerk help` | every command with examples |
 
-Settings live in `<pi agent dir>/clockwerk.json` (`PI_CODING_AGENT_DIR`, else `~/.pi/agent`).
+## Files
+
+Under `<pi agent dir>` (`PI_CODING_AGENT_DIR`, else `$XDG_CONFIG_HOME/pi/agent`, else `~/.pi/agent`):
+
+| Path | What |
+|---|---|
+| `clockwerk.json` | settings: `enabled`, `showStatus`, `staleSeconds` (10–600, default 60), `binary` (default `clockwerk`) |
+| `clockwerk/live/<session>.json` | the heartbeat of one session; removed when the session ends |
+| `clockwerk/runs/<id>.{json,out,err,exit}` | one factory run started from here |
+
+The heartbeat format is shared with the Clockwerk dashboards (`/live` in the web app, `clockwerk live`).
+
+## Trust
+
+A factory run executes agents **with tools in your repository**: they read, edit and run commands there.
+Start one only in a repository you would let an agent change, and do not edit the same files meanwhile.
+Heartbeats contain your working directory, git branch, model and the first 120 characters of your last
+prompt; they stay on your machine.
 
 ## Development
 
@@ -39,8 +82,9 @@ Layout:
 
 | Path | What |
 |---|---|
-| `extensions/clockwerk.ts` | the extension: pure functions plus a thin default export |
-| `tests/` | `bun test`: `core` (pure logic), `extension` (hooks), `fuzz` (randomised properties) |
+| `extensions/clockwerk.ts` | wiring only: hooks, tools, command, status line |
+| `extensions/core/`, `extensions/command/` | heartbeat, live view, runs, config; command parsing |
+| `tests/` | `bun test`: `core` (pure logic), `extension` (hooks and tools), `fuzz` (randomised properties) |
 | `scripts/` | Nushell only, each with a test in `scripts/tests/` |
 | `.github/`, `.gitea/` | CI, release, nightlies on both hosts |
 
