@@ -49,7 +49,11 @@ export async function readLive(dir: string, opts: LiveOptions): Promise<LiveAgen
 		}
 		if (!hb) continue;
 		if (!alive(hb.pid)) {
-			await rm(path, { force: true }).catch(() => undefined);
+			try {
+				await rm(path, { force: true });
+			} catch {
+				// not allowed to delete: skip it
+			}
 			continue;
 		}
 		agents.push({ ...hb, silent: opts.now - hb.lastSeen > opts.staleMs });
@@ -85,7 +89,7 @@ export const activity = (a: LiveAgent): string => {
 export function formatAgents(agents: LiveAgent[], now: number, self?: string): string[] {
 	if (agents.length === 0) return ["no agents reporting"];
 	return agents.map((a) => {
-		const marker = `${working(a) ? "▶" : "·"}${a.session === self ? "(this) " : ""}`;
+		const marker = `${working(a) ? "▶" : "·"}${a.session === self ? "(this)" : ""}`;
 		const where = a.repo ? `${a.repo}${a.branch ? `@${a.branch}` : ""}` : a.cwd;
 		const line = `${marker} ${where} · ${a.model || "?"} · ${activity(a)} · ${a.turns} turns · ${compact(a.tokens)} tok · ${ago(now - a.startedAt)} up`;
 		return a.prompt ? `${line} · "${a.prompt}"` : line;

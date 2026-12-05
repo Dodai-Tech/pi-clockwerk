@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { completions, parseCommand } from "../extensions/command/parse.ts";
+import { completions, HELP, parseCommand, USAGE } from "../extensions/command/parse.ts";
 
 describe("parseCommand", () => {
 	test("no argument and status show the status", () => {
@@ -8,35 +8,50 @@ describe("parseCommand", () => {
 		expect(parseCommand("STATUS")).toEqual({ kind: "status" });
 	});
 
-	test("on and off, with their long forms", () => {
-		expect(parseCommand("on")).toEqual({ kind: "on" });
-		expect(parseCommand("enable")).toEqual({ kind: "on" });
-		expect(parseCommand("off")).toEqual({ kind: "off" });
-		expect(parseCommand("disable")).toEqual({ kind: "off" });
+	test("simple words and their long forms", () => {
+		const table: [string, string][] = [["on", "on"], ["enable", "on"], ["off", "off"], ["disable", "off"], ["agents", "agents"], ["watch", "watch"], ["runs", "runs"], ["workflows", "workflows"], ["help", "help"], ["?", "help"]];
+		for (const [text, kind] of table) expect(parseCommand(text)).toEqual({ kind } as never);
 	});
 
-	test("level takes an integer 1..100", () => {
-		expect(parseCommand("level 5")).toEqual({ kind: "level", level: 5 });
-		for (const bad of ["level", "level 0", "level 101", "level x", "level 2.5"]) expect(parseCommand(bad).kind).toBe("invalid");
+	test("run takes a workflow and the rest of the line, quotes stripped", () => {
+		expect(parseCommand("run scout map auth")).toEqual({ kind: "run", workflow: "scout", request: "map auth" });
+		expect(parseCommand('run scout "map auth; change nothing"')).toEqual({ kind: "run", workflow: "scout", request: "map auth; change nothing" });
+		expect(parseCommand('run scout "')).toEqual({ kind: "run", workflow: "scout", request: '"' });
 	});
 
-	test("hello takes the rest of the line", () => {
-		expect(parseCommand("hello big world")).toEqual({ kind: "hello", name: "big world" });
-		expect(parseCommand("hello")).toEqual({ kind: "hello", name: "" });
+	test("run without a valid workflow or request is invalid", () => {
+		for (const bad of ["run", "run scout", "run Scout x", "run -x y", "run 1a y"]) expect(parseCommand(bad).kind).toBe("invalid");
+	});
+
+	test("kill needs an id", () => {
+		expect(parseCommand("kill r1abc")).toEqual({ kind: "kill", id: "r1abc" });
+		expect(parseCommand("kill").kind).toBe("invalid");
 	});
 
 	test("anything else is invalid and prints the usage", () => {
 		const c = parseCommand("bogus");
-		expect(c.kind === "invalid" && c.message).toContain("Usage: /clockwerk");
+		expect(c.kind === "invalid" && c.message).toContain(USAGE);
+	});
+
+	test("help lines exist", () => {
+		expect(HELP.length).toBeGreaterThan(5);
 	});
 });
 
 describe("completions", () => {
 	test("completes the top level by prefix, every item has a label", () => {
-		expect(completions("")!.map((i) => i.value)).toEqual(["status", "on", "off", "level ", "hello"]);
+		expect(completions("")!.map((i) => i.label)).toContain("workflows");
 		expect(completions("o")!.map((i) => i.label)).toEqual(["on", "off"]);
-		expect(completions("  LEV")!.map((i) => i.label)).toEqual(["level"]);
+		expect(completions("  RU")!.map((i) => i.value)).toEqual(["runs", "run "]);
 		for (const i of completions("")!) expect(typeof i.label).toBe("string");
+	});
+
+	test("run offers the workflow names", () => {
+		expect(completions("run s", ["scout", "build"])!.map((i) => i.value)).toEqual(["run scout "]);
+		expect(completions("run ", ["scout", "build"])!.map((i) => i.label)).toEqual(["scout", "build"]);
+		expect(completions("run x", ["scout"])).toBeNull();
+		expect(completions("run scout fo", ["scout"])).toBeNull();
+		expect(completions("run ")).toBeNull();
 	});
 
 	test("nothing matches, nothing is offered", () => {

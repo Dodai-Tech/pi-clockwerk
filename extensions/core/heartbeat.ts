@@ -199,7 +199,7 @@ export class Reporter {
 
 	async stop(): Promise<void> {
 		this.stopped = true;
-		await this.pending.catch(() => undefined); // an in-flight write must land before the file is removed
+		await this.pending; // an in-flight write must land before the file is removed
 		try {
 			await removeHeartbeat(this.dir, this.hb.session);
 		} catch {
@@ -208,7 +208,6 @@ export class Reporter {
 	}
 
 	private async flush(t: number): Promise<void> {
-		if (this.stopped) return;
 		this.lastWrite = t;
 		this.written = true;
 		this.pending = writeHeartbeat(this.dir, this.hb);

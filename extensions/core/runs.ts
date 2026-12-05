@@ -42,6 +42,14 @@ export const newRunId = (now: number = Date.now(), rand: number = Math.random())
 
 export const isRunId = (id: string): boolean => /^r[0-9a-z]{4,20}$/.test(id);
 
+const writeExit = async (dir: string, id: string, code: number | null): Promise<void> => {
+	try {
+		await writeFile(join(dir, `${id}.exit`), String(code ?? -1), "utf8");
+	} catch {
+		// the .out result line or the pid check still tell how it ended
+	}
+};
+
 export type SpawnFn = typeof import("node:child_process").spawn;
 
 export async function startRun(
@@ -67,9 +75,7 @@ export async function startRun(
 			child.once("error", reject);
 		});
 		child.on("error", () => {}); // a late error (e.g. a failed kill) must not crash pi
-		child.on("exit", (code) => {
-			void writeFile(join(dir, `${id}.exit`), String(code ?? -1), "utf8").catch(() => {});
-		});
+		child.on("exit", (code) => void writeExit(dir, id, code));
 		child.unref();
 		const run: Run = { id, workflow: p.workflow, request: p.request, cwd: p.cwd, pid: child.pid ?? 0, startedAt: now() };
 		await writeFile(join(dir, `${id}.json`), JSON.stringify(run), "utf8");
