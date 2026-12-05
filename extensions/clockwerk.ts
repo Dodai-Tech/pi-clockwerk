@@ -14,6 +14,7 @@ import { type ResolvedBinary, cli, resolveBinary } from "./core/binary.ts";
 import { type Config, DEFAULT_CONFIG, agentDir, readConfig, saveConfig } from "./core/config.ts";
 import { type LiveAgent, type RunInfo, formatAgents, formatRunInfo, summary } from "./core/format.ts";
 import { clip, gitInfo, liveDir, Reporter } from "./core/heartbeat.ts";
+import { installHooks } from "./core/install.ts";
 import { openWeb } from "./core/web.ts";
 
 export const RUN_DESCRIPTION =
@@ -144,15 +145,24 @@ export default function (pi: ExtensionAPI) {
 
 	const runLines = async (r: RunInfo): Promise<string[]> => [formatRunInfo(r, Date.now()), ...(r.status === "failed" && r.error ? [`  ${r.error.split("\n").slice(-5).join("\n  ")}`] : [])];
 
+	/** For the tools: no binary starts a background build when `autoInstall` is on, else says how to get one. */
+	const needOrInstall = async (): Promise<ResolvedBinary> => {
+		const b = binary();
+		if (b) return b;
+		if (!config.autoInstall) throw new Error(NO_BINARY);
+		const r = installHooks.start();
+		throw new Error(r.ok ? `clockwerk-cli was not found; building it in the background (log: ${r.log}). Try again in a few minutes.` : r.message);
+	};
+
 	const launch = async (dir: string, workflow: string, request: string): Promise<string> => {
 		if (!config.enabled) throw new Error("clockwerk is off. Ask the user to run /clockwerk on.");
-		const res = await cli.runStart(need().path, workflow, request, { cwd: dir });
+		const res = await cli.runStart((await needOrInstall()).path, workflow, request, { cwd: dir });
 		if (!res.ok) throw new Error(res.error);
 		return `Started ${workflow} as ${res.data.run_id}. Do not edit the same files meanwhile; check with clockwerk_status.`;
 	};
 
 	const statusReport = async (dir: string, id?: string): Promise<string> => {
-		const bin = need().path;
+		const bin = (await needOrInstall()).path;
 		const lines: string[] = [];
 		if (id) {
 			const r = await cli.runStatus(bin, id, { cwd: dir });
@@ -311,6 +321,19 @@ export default function (pi: ExtensionAPI) {
 					case "open": {
 						const res = await openWeb(join(agentDir(), "clockwerk", "web"));
 						say(res.ok ? `opened ${res.url}${res.started ? " (started clockwerk-web)" : ""}` : res.error, res.ok ? "info" : "warning");
+						return;
+					}
+					case "install": {
+						const b = binary();
+						if (b) return say(`clockwerk-cli is already available: ${b.source} (${b.path})`);
+						const plan = installHooks.plan();
+						if (!plan) return say("cargo was not found. Install Rust from https://rustup.rs, then run /clockwerk install again.", "warning");
+						if (!config.autoInstall) {
+							const ok = await (ctx.ui as unknown as { confirm?: (t: string, m: string) => Promise<boolean> }).confirm?.("Install clockwerk-cli?", `Runs: ${plan.cmd} ${plan.args.join(" ")}\nFrom: ${plan.from}\nIt builds in the background and takes a few minutes.`);
+							if (!ok) return say("not installed", "warning");
+						}
+						const r = installHooks.start();
+						say(r.ok ? `building clockwerk-cli in the background; log: ${r.log}` : r.message, r.ok ? "info" : "warning");
 						return;
 					}
 					case "help":

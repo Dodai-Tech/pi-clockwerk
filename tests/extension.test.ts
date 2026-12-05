@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NO_BINARY, RUN_DESCRIPTION, STATUS_DESCRIPTION, statusText } from "../extensions/clockwerk.ts";
 import { DEFAULT_CONFIG, agentDir } from "../extensions/core/config.ts";
+import { installHooks } from "../extensions/core/install.ts";
 import { type Heartbeat, heartbeatPath, liveDir } from "../extensions/core/heartbeat.ts";
 import { fakeCli, fakeCtx, load, resetAgentDir, sleep, writeConfig } from "./helpers.ts";
 
@@ -391,6 +392,61 @@ describe("/clockwerk", () => {
 		} finally {
 			process.env.PATH = real;
 		}
+	});
+
+	describe("install", () => {
+		const real = { ...installHooks };
+		let started = 0;
+		beforeEach(() => {
+			started = 0;
+			installHooks.plan = () => ({ cmd: "cargo", args: ["install", "clockwerk-cli"], from: "crates.io" });
+			installHooks.start = () => {
+				started++;
+				return { ok: true, log: "/log" };
+			};
+		});
+		afterEach(() => Object.assign(installHooks, real));
+
+		test("with a binary there is nothing to install", async () => {
+			const x = await boot();
+			expect((await cmd(x, "install"))[0]).toContain("already available");
+			expect(started).toBe(0);
+		});
+
+		test("asks first: yes builds, no does not, no dialog does not", async () => {
+			const x = await boot({ binary: "" });
+			const ctx = fakeCtx();
+			(ctx.ui as any).confirm = async () => true;
+			expect((await cmd(x, "install", ctx))[0]).toContain("building clockwerk-cli in the background; log: /log");
+			(ctx.ui as any).confirm = async () => false;
+			expect(await cmd(x, "install", ctx)).toEqual(["not installed", "warning"]);
+			expect(await cmd(x, "install", fakeCtx())).toEqual(["not installed", "warning"]);
+			expect(started).toBe(1);
+		});
+
+		test("autoInstall skips the question; a refusal or no cargo is a warning", async () => {
+			const x = await boot({ binary: "", autoInstall: true });
+			expect((await cmd(x, "install"))[0]).toContain("building");
+			installHooks.start = () => ({ ok: false, reason: "busy", message: "an install is already running" });
+			expect(await cmd(x, "install")).toEqual(["an install is already running", "warning"]);
+			installHooks.plan = () => undefined;
+			expect(await cmd(x, "install")).toEqual([expect.stringContaining("cargo was not found"), "warning"]);
+		});
+
+		test("never at session start: a missing binary with autoInstall on does not build until something asks", async () => {
+			await boot({ binary: "", autoInstall: true });
+			expect(started).toBe(0);
+		});
+
+		test("the tools start a build when autoInstall is on and no binary is found, and say so", async () => {
+			const x = await boot({ binary: "", autoInstall: true });
+			const run = x.tools.clockwerk_run!.execute("id", { workflow: "scout", request: "x" }, undefined, undefined, x.ctx);
+			await expect(run).rejects.toThrow("building it in the background (log: /log)");
+			installHooks.start = () => ({ ok: false, reason: "no-cargo", message: "cargo was not found" });
+			await expect(x.tools.clockwerk_status!.execute("id", {}, undefined, undefined, x.ctx)).rejects.toThrow("cargo was not found");
+			const off = await boot({ binary: "", autoInstall: false });
+			await expect(off.tools.clockwerk_status!.execute("id", {}, undefined, undefined, off.ctx)).rejects.toThrow("cargo install clockwerk-cli");
+		});
 	});
 
 	test("a throwing context is absorbed into a warning", async () => {

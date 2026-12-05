@@ -52,6 +52,9 @@ def main [--provenance, --dry-run] {
     let pkg = (open package.json)
     print $"Package: ($pkg.name)@($pkg.version)"
 
+    # the plugin must not go out before its factory binary packages exist
+    nu ($env.FILE_PWD | path join core_published.nu)
+
     if (published $pkg.name $pkg.version) {
         print $"(ansi yellow)⚠(ansi reset) ($pkg.name)@($pkg.version) is already on npm — nothing to publish."
         return

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { call, cli, onPath, packagedBinary, packageName, PLATFORMS, type RunFile, resolveBinary } from "../extensions/core/binary.ts";
+import { CORE_VERSION, call, cli, onPath, packagedBinary, packageName, PLATFORMS, type RunFile, resolveBinary } from "../extensions/core/binary.ts";
 import { fakeCli } from "./helpers.ts";
 
 const installed = (path = "/n/@pi-clockwerk/linux-x64/package.json") => ({ resolve: () => path, exists: () => true });
@@ -116,5 +117,14 @@ describe("typed wrappers against a fake binary", () => {
 		const logged = fakeCli({ "workflow run": `echo "$@" >> "$0.log"; echo '{"run_id":"abc"}'` });
 		await cli.runStart(logged, "scout", "-x y");
 		expect((await Bun.file(`${logged}.log`).text()).trim()).toBe("workflow run --detach -- scout -x y --json");
+	});
+});
+
+describe("the packaged binaries are pinned to the core this plugin was tested with", () => {
+	const pkg = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as { optionalDependencies?: Record<string, string> };
+
+	test("package.json lists exactly the five platform packages at CORE_VERSION", () => {
+		expect(Object.keys(pkg.optionalDependencies ?? {}).sort()).toEqual(PLATFORMS.map((p) => `@pi-clockwerk/${p}`).sort());
+		for (const v of Object.values(pkg.optionalDependencies ?? {})) expect(v).toBe(CORE_VERSION);
 	});
 });

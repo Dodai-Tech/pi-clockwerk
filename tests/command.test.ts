@@ -9,7 +9,7 @@ describe("parseCommand", () => {
 	});
 
 	test("simple words and their long forms", () => {
-		const table: [string, string][] = [["on", "on"], ["enable", "on"], ["off", "off"], ["disable", "off"], ["agents", "agents"], ["watch", "watch"], ["runs", "runs"], ["workflows", "workflows"], ["doctor", "doctor"], ["open", "open"], ["help", "help"], ["?", "help"]];
+		const table: [string, string][] = [["on", "on"], ["enable", "on"], ["off", "off"], ["disable", "off"], ["agents", "agents"], ["watch", "watch"], ["runs", "runs"], ["workflows", "workflows"], ["doctor", "doctor"], ["open", "open"], ["install", "install"], ["help", "help"], ["?", "help"]];
 		for (const [text, kind] of table) expect(parseCommand(text)).toEqual({ kind } as never);
 	});
 

@@ -46,5 +46,12 @@
   },
   "dependencies": {
     "typebox": "^1.4.8"
+  },
+  "optionalDependencies": {
+    "@pi-clockwerk/linux-x64": "0.5.9",
+    "@pi-clockwerk/linux-arm64": "0.5.9",
+    "@pi-clockwerk/darwin-arm64": "0.5.9",
+    "@pi-clockwerk/darwin-x64": "0.5.9",
+    "@pi-clockwerk/win32-x64": "0.5.9"
   }
 }

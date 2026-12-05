@@ -10,7 +10,9 @@ describe("sanitizeConfig", () => {
 	});
 
 	test("keeps valid values, defaults and clamps the rest", () => {
-		expect(sanitizeConfig({ enabled: false, showStatus: false, staleSeconds: 5000, binary: " /opt/clockwerk " })).toEqual({ enabled: false, showStatus: false, staleSeconds: 600, binary: "/opt/clockwerk" });
+		expect(sanitizeConfig({ enabled: false, showStatus: false, staleSeconds: 5000, binary: " /opt/clockwerk " })).toEqual({ enabled: false, showStatus: false, staleSeconds: 600, binary: "/opt/clockwerk", autoInstall: false });
+		expect(sanitizeConfig({ autoInstall: true }).autoInstall).toBe(true);
+		expect(sanitizeConfig({ autoInstall: "yes" }).autoInstall).toBe(false);
 		expect(sanitizeConfig({ enabled: "yes", showStatus: 1, staleSeconds: "3", binary: 7 })).toEqual(DEFAULT_CONFIG);
 		expect(sanitizeConfig({ staleSeconds: 0 }).staleSeconds).toBe(10);
 		expect(sanitizeConfig({ staleSeconds: 20.6 }).staleSeconds).toBe(21);
@@ -63,8 +65,8 @@ describe("config file", () => {
 	});
 
 	test("save then load round-trips, creating the directory, leaving no temp file", async () => {
-		await saveConfig({ enabled: false, showStatus: true, staleSeconds: 77, binary: "cw" }, file);
-		expect(await loadConfig(file)).toEqual({ enabled: false, showStatus: true, staleSeconds: 77, binary: "cw" });
+		await saveConfig({ enabled: false, showStatus: true, staleSeconds: 77, binary: "cw", autoInstall: true }, file);
+		expect(await loadConfig(file)).toEqual({ enabled: false, showStatus: true, staleSeconds: 77, binary: "cw", autoInstall: true });
 		expect(readFileSync(file, "utf8").endsWith("\n")).toBe(true);
 		expect(readdirSync(join(file, ".."))).toEqual(["clockwerk.json"]);
 	});

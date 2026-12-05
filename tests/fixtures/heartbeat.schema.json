@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Heartbeat",
+  "description": "One agent's heartbeat, as the plugin writes it (format version 1).",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "description": "The factory agent role, when started by a run.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "branch": {
+      "type": "string",
+      "default": ""
+    },
+    "cwd": {
+      "type": "string",
+      "default": ""
+    },
+    "lastSeen": {
+      "description": "Epoch milliseconds.",
+      "type": "integer",
+      "format": "int64"
+    },
+    "model": {
+      "type": "string",
+      "default": ""
+    },
+    "pid": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "prompt": {
+      "description": "Last user prompt, whitespace collapsed, at most 120 characters.",
+      "type": "string",
+      "default": ""
+    },
+    "repo": {
+      "type": "string",
+      "default": ""
+    },
+    "runId": {
+      "description": "The factory run this agent belongs to, when it was started by one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "session": {
+      "description": "The pi session id.",
+      "type": "string"
+    },
+    "startedAt": {
+      "description": "Epoch milliseconds.",
+      "type": "integer",
+      "format": "int64"
+    },
+    "state": {
+      "description": "`idle`, `thinking` or `tool`.",
+      "type": "string",
+      "default": "idle"
+    },
+    "tokens": {
+      "description": "Context tokens of the session now (not a running total).",
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
+    "tool": {
+      "description": "Name of the running tool, or \"\".",
+      "type": "string",
+      "default": ""
+    },
+    "toolCalls": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
+    "turns": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
+    "v": {
+      "description": "Format version; a reader ignores files with another value.",
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    }
+  },
+  "required": [
+    "v",
+    "session",
+    "pid",
+    "startedAt",
+    "lastSeen"
+  ]
+}

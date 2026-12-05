@@ -10,12 +10,13 @@ export type Command =
 	| { kind: "workflows" }
 	| { kind: "doctor" }
 	| { kind: "open" }
+	| { kind: "install" }
 	| { kind: "run"; workflow: string; request: string }
 	| { kind: "kill"; id: string }
 	| { kind: "help" }
 	| { kind: "invalid"; message: string };
 
-export const USAGE = "Usage: /clockwerk [status] · agents · watch · runs · workflows · run <workflow> <request> · kill <id> · doctor · open · on · off · help";
+export const USAGE = "Usage: /clockwerk [status] · agents · watch · runs · workflows · run <workflow> <request> · kill <id> · doctor · open · install · on · off · help";
 
 export const HELP: string[] = [
 	"/clockwerk — agents at work and factory runs",
@@ -27,6 +28,7 @@ export const HELP: string[] = [
 	"/clockwerk kill <run id> — stop a running factory run",
 	"/clockwerk doctor — check the binary, pi, this repository and the heartbeat directory",
 	"/clockwerk open — open the web view of every agent (needs clockwerk-web)",
+	"/clockwerk install — build clockwerk-cli with cargo when no binary came with the plugin",
 	"/clockwerk on | off — report this session and offer the tools, or not",
 ];
 
@@ -57,6 +59,8 @@ export function parseCommand(args: string | undefined): Command {
 			return { kind: "doctor" };
 		case "open":
 			return { kind: "open" };
+		case "install":
+			return { kind: "install" };
 		case "run": {
 			const afterCmd = text.slice(cmd.length).trim();
 			const workflow = rest[0];
@@ -92,6 +96,7 @@ const TOP_LEVEL: CompletionItem[] = [
 	{ value: "kill ", label: "kill", description: "Stop a running factory run: /clockwerk kill <run id>" },
 	{ value: "doctor", label: "doctor", description: "Check the binary, pi, this repository and the heartbeat directory" },
 	{ value: "open", label: "open", description: "Open the web view of every agent" },
+	{ value: "install", label: "install", description: "Build clockwerk-cli with cargo when none came with the plugin" },
 	{ value: "on", label: "on", description: "Report this session and offer the tools" },
 	{ value: "off", label: "off", description: "Stop reporting and hide the tools" },
 	{ value: "help", label: "help", description: "Show every command with examples" },

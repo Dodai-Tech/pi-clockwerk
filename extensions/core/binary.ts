@@ -10,6 +10,9 @@ import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import type { LiveAgent, RunInfo } from "./format.ts";
 
+/** The clockwerk-cli version this plugin was tested with: every @pi-clockwerk/* optional dependency in package.json is pinned to exactly this. */
+export const CORE_VERSION = "0.5.9";
+
 export type BinarySource = "config" | "packaged" | "path";
 
 export interface ResolvedBinary {

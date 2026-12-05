@@ -28,7 +28,17 @@ The plugin owns no factory logic: everything it shows or starts comes from the `
 
 ## The binary
 
-The plugin finds `clockwerk-cli` in this order: the `binary` setting in `clockwerk.json`, the package `@pi-clockwerk/<os>-<cpu>` (linux x64/arm64, macOS x64/arm64, windows x64, installed with the plugin), `clockwerk-cli` on PATH, `clockwerk` on PATH. Without one the heartbeat still works and the status line says `clockwerk: no binary`; install it with `cargo install clockwerk-cli --locked`.
+`clockwerk-cli` comes with the plugin: `pi install npm:pi-clockwerk` also installs the package for your machine,
+`@pi-clockwerk/<os>-<cpu>` (linux x64/arm64, macOS x64/arm64, windows x64), through npm's `optionalDependencies`
+(only the matching one is downloaded, the way esbuild and Biome ship native code). The plugin pins them to the exact
+version it was tested with (`CORE_VERSION`, currently 0.5.9), so plugin and binary never drift apart.
+
+The plugin looks for the binary in this order: the `binary` setting in `clockwerk.json`, the package for this
+machine, `clockwerk-cli` on PATH, `clockwerk` on PATH. Without one the heartbeat still works and the status line says
+`clockwerk: no binary`. On a platform without a package, `/clockwerk install` builds it with cargo in the background
+(from `~/Projects/clockwerk-sw-factory` when that checkout exists, else `cargo install clockwerk-cli --locked --version <CORE_VERSION>`),
+after a confirmation; set `"autoInstall": true` in `clockwerk.json` to skip the question. It never builds at session
+start, only when you or a tool call asks.
 
 ## Tools
 
@@ -53,6 +63,7 @@ is unknown, or no binary is found; the binary's own message is passed on.
 | `/clockwerk run scout "map where auth is handled; change nothing"` | start a factory run |
 | `/clockwerk kill <run id>` | stop a running factory run |
 | `/clockwerk doctor` | check the binary, pi, this repository and the heartbeat directory |
+| `/clockwerk install` | build clockwerk-cli with cargo when no binary came with the plugin |
 | `/clockwerk open` | open the web view of every agent (starts `clockwerk-web` when it is on PATH) |
 | `/clockwerk [on\|off]` | switch it (remembered across sessions) |
 | `/clockwerk help` | every command with examples |
@@ -63,7 +74,7 @@ Under `<pi agent dir>` (`PI_CODING_AGENT_DIR`, else `$XDG_CONFIG_HOME/pi/agent`,
 
 | Path | What |
 |---|---|
-| `clockwerk.json` | settings: `enabled`, `showStatus`, `staleSeconds` (10–600, default 60), `binary` (default empty: automatic, see above) |
+| `clockwerk.json` | settings: `enabled`, `showStatus`, `staleSeconds` (10–600, default 60), `binary` (default empty: automatic, see above), `autoInstall` (default `false`) |
 | `clockwerk/live/<session>.json` | the heartbeat of one session; removed when the session ends |
 
 The heartbeat format is shared with the Clockwerk dashboards (`/live` in the web app, `clockwerk live`).
