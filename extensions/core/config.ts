@@ -13,11 +13,13 @@ export interface Config {
 	enabled: boolean;
 	/** Show the status line entry. */
 	showStatus: boolean;
-	/** Sample number setting, clamped to 1..100. */
-	level: number;
+	/** Seconds without a heartbeat after which an agent is shown as silent (10..600). */
+	staleSeconds: number;
+	/** The Clockwerk factory binary: a name on PATH or an absolute path. */
+	binary: string;
 }
 
-export const DEFAULT_CONFIG: Config = { enabled: true, showStatus: true, level: 10 };
+export const DEFAULT_CONFIG: Config = { enabled: true, showStatus: true, staleSeconds: 60, binary: "clockwerk" };
 
 export const clampInt = (v: unknown, min: number, max: number, fallback: number): number =>
 	typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
@@ -28,7 +30,8 @@ export function sanitizeConfig(raw: unknown): Config {
 	return {
 		enabled: typeof r.enabled === "boolean" ? r.enabled : d.enabled,
 		showStatus: typeof r.showStatus === "boolean" ? r.showStatus : d.showStatus,
-		level: clampInt(r.level, 1, 100, d.level),
+		staleSeconds: clampInt(r.staleSeconds, 10, 600, d.staleSeconds),
+		binary: typeof r.binary === "string" && r.binary.trim() !== "" && r.binary.length <= 500 ? r.binary.trim() : d.binary,
 	};
 }
 
@@ -38,6 +41,8 @@ export function resolveAgentDir(env: Record<string, string | undefined>, home: s
 	if (env.XDG_CONFIG_HOME) return join(env.XDG_CONFIG_HOME, "pi", "agent");
 	return join(home, ".pi", "agent");
 }
+
+export const agentDir = (env: Record<string, string | undefined> = process.env, home = homedir()): string => resolveAgentDir(env, home);
 
 export const configPath = (env: Record<string, string | undefined> = process.env, home = homedir()): string =>
 	join(resolveAgentDir(env, home), "clockwerk.json");
