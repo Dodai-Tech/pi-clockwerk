@@ -137,7 +137,8 @@ export interface DoctorInfo {
 export const cli = {
 	live: (bin: string, o?: CallOptions) => call<LiveAgent[]>(bin, ["live"], o),
 	workflows: (bin: string, o?: CallOptions) => call<Workflow[]>(bin, ["workflow", "list"], o),
-	runStart: (bin: string, workflow: string, request: string, o?: CallOptions) => call<{ run_id: string }>(bin, ["workflow", "run", "--detach", "--", workflow, request], o),
+	/** `key` is the tool call id: a retried call returns the first run instead of starting another. */
+	runStart: (bin: string, workflow: string, request: string, o?: CallOptions & { key?: string }) => call<{ run_id: string; reused?: boolean }>(bin, ["workflow", "run", "--detach", ...(o?.key ? ["--key", o.key] : []), "--", workflow, request], o),
 	runStatus: (bin: string, id: string, o?: CallOptions) => call<RunInfo>(bin, ["run", "status", id], o),
 	runList: (bin: string, limit: number, o?: CallOptions) => call<RunInfo[]>(bin, ["run", "list", "--limit", String(limit)], o),
 	runKill: (bin: string, id: string, o?: CallOptions) => call<{ run_id: string; killed: boolean }>(bin, ["run", "kill", id], o),

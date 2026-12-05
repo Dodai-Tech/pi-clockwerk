@@ -154,11 +154,11 @@ export default function (pi: ExtensionAPI) {
 		throw new Error(r.ok ? `clockwerk-cli was not found; building it in the background (log: ${r.log}). Try again in a few minutes.` : r.message);
 	};
 
-	const launch = async (dir: string, workflow: string, request: string): Promise<string> => {
+	const launch = async (dir: string, workflow: string, request: string, key?: string): Promise<string> => {
 		if (!config.enabled) throw new Error("clockwerk is off. Ask the user to run /clockwerk on.");
-		const res = await cli.runStart((await needOrInstall()).path, workflow, request, { cwd: dir });
+		const res = await cli.runStart((await needOrInstall()).path, workflow, request, { cwd: dir, key });
 		if (!res.ok) throw new Error(res.error);
-		return `Started ${workflow} as ${res.data.run_id}. Do not edit the same files meanwhile; check with clockwerk_status.`;
+		return `${res.data.reused ? `Already started: ${workflow} is ${res.data.run_id}` : `Started ${workflow} as ${res.data.run_id}`}. Do not edit the same files meanwhile; check with clockwerk_status.`;
 	};
 
 	const statusReport = async (dir: string, id?: string): Promise<string> => {
@@ -230,8 +230,8 @@ export default function (pi: ExtensionAPI) {
 			workflow: Type.String({ description: "Workflow name, e.g. scout. See /clockwerk workflows." }),
 			request: Type.String({ description: "What the factory should do, in plain words." }),
 		}),
-		async execute(_id: string, params: { workflow: string; request: string }, _signal: unknown, _update: unknown, ctx: Ctx) {
-			return text(await launch(ctx.cwd, params.workflow, params.request));
+		async execute(id: string, params: { workflow: string; request: string }, _signal: unknown, _update: unknown, ctx: Ctx) {
+			return text(await launch(ctx.cwd, params.workflow, params.request, id ? `pi-${id}` : undefined));
 		},
 	} as never);
 

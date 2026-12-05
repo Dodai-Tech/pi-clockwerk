@@ -240,6 +240,11 @@ describe("clockwerk_run", () => {
 		expect((await run(x)).content[0]!.text).toBe("Started scout as rabc. Do not edit the same files meanwhile; check with clockwerk_status.");
 	});
 
+	test("a retried call (same tool call id) gets the first run back", async () => {
+		const x = await boot({ binary: healthy({ "workflow run": `echo '{"run_id":"rabc","reused":true}'` }) });
+		expect((await run(x)).content[0]!.text).toBe("Already started: scout is rabc. Do not edit the same files meanwhile; check with clockwerk_status.");
+	});
+
 	test("refuses when off, with no binary, and passes the binary's own refusal on", async () => {
 		await expect(run(await boot({ enabled: false }))).rejects.toThrow("/clockwerk on");
 		const none = await boot({ binary: "/no/such/clockwerk-cli" });

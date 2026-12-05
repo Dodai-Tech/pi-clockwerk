@@ -116,7 +116,8 @@ describe("typed wrappers against a fake binary", () => {
 	test("run start puts -- before the request so it may start with a dash", async () => {
 		const logged = fakeCli({ "workflow run": `echo "$@" >> "$0.log"; echo '{"run_id":"abc"}'` });
 		await cli.runStart(logged, "scout", "-x y");
-		expect((await Bun.file(`${logged}.log`).text()).trim()).toBe("workflow run --detach -- scout -x y --json");
+		await cli.runStart(logged, "scout", "z", { key: "pi-call-9" });
+		expect((await Bun.file(`${logged}.log`).text()).trim().split("\n")).toEqual(["workflow run --detach -- scout -x y --json", "workflow run --detach --key pi-call-9 -- scout z --json"]);
 	});
 });
 
