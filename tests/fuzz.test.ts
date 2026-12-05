@@ -76,7 +76,7 @@ describe("fuzz", () => {
 		expect(typeof c.enabled).toBe("boolean");
 		expect(typeof c.showStatus).toBe("boolean");
 		expect(Number.isInteger(c.staleSeconds) && c.staleSeconds >= 10 && c.staleSeconds <= 600).toBe(true);
-		expect(c.binary.length > 0 && c.binary.length <= 500).toBe(true);
+		expect(c.binary.length <= 500 && c.binary === c.binary.trim()).toBe(true);
 	});
 
 	fuzz("sanitizeHeartbeat never throws; a result is always well formed", (r) => {

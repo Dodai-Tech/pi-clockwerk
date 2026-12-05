@@ -57,7 +57,7 @@ Under `<pi agent dir>` (`PI_CODING_AGENT_DIR`, else `$XDG_CONFIG_HOME/pi/agent`,
 
 | Path | What |
 |---|---|
-| `clockwerk.json` | settings: `enabled`, `showStatus`, `staleSeconds` (10–600, default 60), `binary` (default `clockwerk`) |
+| `clockwerk.json` | settings: `enabled`, `showStatus`, `staleSeconds` (10–600, default 60), `binary` (default empty: the binary packaged with the plugin, else `clockwerk` on PATH) |
 | `clockwerk/live/<session>.json` | the heartbeat of one session; removed when the session ends |
 | `clockwerk/runs/<id>.{json,out,err,exit}` | one factory run started from here |
 

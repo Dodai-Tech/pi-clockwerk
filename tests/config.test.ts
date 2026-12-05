@@ -14,8 +14,8 @@ describe("sanitizeConfig", () => {
 		expect(sanitizeConfig({ enabled: "yes", showStatus: 1, staleSeconds: "3", binary: 7 })).toEqual(DEFAULT_CONFIG);
 		expect(sanitizeConfig({ staleSeconds: 0 }).staleSeconds).toBe(10);
 		expect(sanitizeConfig({ staleSeconds: 20.6 }).staleSeconds).toBe(21);
-		expect(sanitizeConfig({ binary: "  " }).binary).toBe("clockwerk");
-		expect(sanitizeConfig({ binary: "x".repeat(501) }).binary).toBe("clockwerk");
+		expect(sanitizeConfig({ binary: "  " }).binary).toBe("");
+		expect(sanitizeConfig({ binary: "x".repeat(501) }).binary).toBe("");
 	});
 
 	test("clampInt rejects NaN and infinity", () => {

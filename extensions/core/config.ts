@@ -15,11 +15,11 @@ export interface Config {
 	showStatus: boolean;
 	/** Seconds without a heartbeat after which an agent is shown as silent (10..600). */
 	staleSeconds: number;
-	/** The Clockwerk factory binary: a name on PATH or an absolute path. */
+	/** The Clockwerk factory binary: a name on PATH or an absolute path. Empty = automatic: the packaged one, else PATH. */
 	binary: string;
 }
 
-export const DEFAULT_CONFIG: Config = { enabled: true, showStatus: true, staleSeconds: 60, binary: "clockwerk" };
+export const DEFAULT_CONFIG: Config = { enabled: true, showStatus: true, staleSeconds: 60, binary: "" };
 
 export const clampInt = (v: unknown, min: number, max: number, fallback: number): number =>
 	typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
@@ -31,7 +31,7 @@ export function sanitizeConfig(raw: unknown): Config {
 		enabled: typeof r.enabled === "boolean" ? r.enabled : d.enabled,
 		showStatus: typeof r.showStatus === "boolean" ? r.showStatus : d.showStatus,
 		staleSeconds: clampInt(r.staleSeconds, 10, 600, d.staleSeconds),
-		binary: typeof r.binary === "string" && r.binary.trim() !== "" && r.binary.length <= 500 ? r.binary.trim() : d.binary,
+		binary: typeof r.binary === "string" && r.binary.length <= 500 ? r.binary.trim() : d.binary,
 	};
 }
 

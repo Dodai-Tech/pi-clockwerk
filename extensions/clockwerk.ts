@@ -8,6 +8,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { completions, HELP, parseCommand } from "./command/parse.ts";
+import { resolveBinary } from "./core/binary.ts";
 import { type Config, DEFAULT_CONFIG, readConfig, saveConfig } from "./core/config.ts";
 import { clip, gitInfo, liveDir, Reporter } from "./core/heartbeat.ts";
 import { formatAgents, type LiveAgent, pidAlive, readLive, summary } from "./core/live.ts";
@@ -43,6 +44,7 @@ export default function (pi: ExtensionAPI) {
 	let ui: UI | undefined;
 	let sessionId = "";
 
+	const binary = () => resolveBinary(config.binary).path;
 	const live = () => readLive(liveDir(), { now: Date.now(), staleMs: config.staleSeconds * 1000 });
 	const runsRunning = async () => (await listRuns(runsDir(), pidAlive, 50)).filter((r) => r.state === "running").length;
 
@@ -112,9 +114,9 @@ export default function (pi: ExtensionAPI) {
 	const launch = async (cwd: string, workflow: string, request: string): Promise<string> => {
 		if (!config.enabled) throw new Error("clockwerk is off. Ask the user to run /clockwerk on.");
 		if (!isStamped(cwd)) throw new Error(`${cwd} has no clockwerk config. Set the repository up first (see the clockwerk docs), then retry.`);
-		const known = await listWorkflows(config.binary);
+		const known = await listWorkflows(binary());
 		if (known.length > 0 && !known.some((w) => w.name === workflow)) throw new Error(`Unknown workflow "${workflow}". Available: ${known.map((w) => w.name).join(", ")}.`);
-		const run = await startRun(runsDir(), { binary: config.binary, workflow, request, cwd });
+		const run = await startRun(runsDir(), { binary: binary(), workflow, request, cwd });
 		return `Started ${workflow} as ${run.id}. Do not edit the same files meanwhile; check with clockwerk_status.`;
 	};
 
@@ -212,7 +214,7 @@ export default function (pi: ExtensionAPI) {
 				switch (cmd.kind) {
 					case "status": {
 						const agents = await live();
-						say(`${statusText(config, agents, await runsRunning())}\nbinary: ${config.binary} · stale after ${config.staleSeconds}s`);
+						say(`${statusText(config, agents, await runsRunning())}\nbinary: ${resolveBinary(config.binary).source} (${binary()}) · stale after ${config.staleSeconds}s`);
 						return;
 					}
 					case "on":
@@ -243,8 +245,8 @@ export default function (pi: ExtensionAPI) {
 						return;
 					}
 					case "workflows": {
-						const w = await listWorkflows(config.binary);
-						say(w.length ? w.map((x) => `${x.name} — ${x.description}${x.example ? `\n    e.g. ${x.example}` : ""}`).join("\n") : `no workflows: is "${config.binary}" installed? (cargo install clockwerk --locked)`, w.length ? "info" : "warning");
+						const w = await listWorkflows(binary());
+						say(w.length ? w.map((x) => `${x.name} — ${x.description}${x.example ? `\n    e.g. ${x.example}` : ""}`).join("\n") : `no workflows: is "${binary()}" installed? (cargo install clockwerk --locked, or set "binary" in clockwerk.json)`, w.length ? "info" : "warning");
 						return;
 					}
 					case "run":
