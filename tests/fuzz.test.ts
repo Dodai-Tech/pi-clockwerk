@@ -9,7 +9,7 @@
 import { describe, expect, it } from "bun:test";
 import { parseCommand } from "../extensions/command/parse.ts";
 import { sanitizeConfig } from "../extensions/core/config.ts";
-import { greet } from "../extensions/core/greet.ts";
+import { sanitizeHeartbeat } from "../extensions/core/heartbeat.ts";
 
 const ITERS = Number(process.env.FUZZ_ITERS ?? 400);
 const SEED = Number(process.env.FUZZ_SEED ?? Math.floor(Math.random() * 2 ** 31));
@@ -48,23 +48,46 @@ function fuzz(name: string, fn: (r: () => number) => void, iters = ITERS) {
 	});
 }
 
-describe("fuzz", () => {
-	fuzz("greet never throws and always greets", (r) => {
-		const out = greet(text(r));
-		expect(out.startsWith("Hello")).toBe(true);
-		expect(out.endsWith("!")).toBe(true);
-	});
+const kinds = ["status", "on", "off", "agents", "watch", "runs", "workflows", "run", "kill", "help", "invalid"];
 
+/** Random JSON-ish value: numbers, text, nested objects and arrays. */
+function value(r: () => number, depth = 0): unknown {
+	const k = Math.floor(r() * (depth > 2 ? 5 : 7));
+	if (k === 0) return text(r);
+	if (k === 1) return Math.floor(r() * 2e6 - 1e6) / (r() < 0.5 ? 1 : 7);
+	if (k === 2) return r() < 0.5;
+	if (k === 3) return null;
+	if (k === 4) return [Number.NaN, Number.POSITIVE_INFINITY, -0][Math.floor(r() * 3)];
+	if (k === 5) return Array.from({ length: Math.floor(r() * 3) }, () => value(r, depth + 1));
+	return Object.fromEntries(Array.from({ length: Math.floor(r() * 4) }, () => [text(r, 6), value(r, depth + 1)]));
+}
+
+describe("fuzz", () => {
 	fuzz("parseCommand never throws and always returns a known kind", (r) => {
-		const kind = parseCommand(text(r, 40)).kind;
-		expect(["status", "on", "off", "level", "hello", "invalid"]).toContain(kind);
+		expect(kinds).toContain(parseCommand(text(r, 40)).kind);
+		const words = ["run", "kill", "scout", "on", "\"", "-x", "agents", "  "];
+		const line = Array.from({ length: Math.floor(r() * 5) }, () => words[Math.floor(r() * words.length)]).join(" ");
+		expect(kinds).toContain(parseCommand(line).kind);
 	});
 
 	fuzz("sanitizeConfig turns any JSON into a valid config", (r) => {
-		const raw = r() < 0.5 ? JSON.parse(JSON.stringify({ enabled: text(r), level: r() * 1000 - 300, showStatus: r() < 0.5 })) : text(r);
+		const raw = r() < 0.5 ? { enabled: value(r), showStatus: value(r), staleSeconds: value(r), binary: value(r) } : value(r);
 		const c = sanitizeConfig(raw);
 		expect(typeof c.enabled).toBe("boolean");
 		expect(typeof c.showStatus).toBe("boolean");
-		expect(Number.isInteger(c.level) && c.level >= 1 && c.level <= 100).toBe(true);
+		expect(Number.isInteger(c.staleSeconds) && c.staleSeconds >= 10 && c.staleSeconds <= 600).toBe(true);
+		expect(c.binary.length > 0 && c.binary.length <= 500).toBe(true);
+	});
+
+	fuzz("sanitizeHeartbeat never throws; a result is always well formed", (r) => {
+		const raw = r() < 0.6 ? { v: 1, session: value(r), pid: value(r), startedAt: value(r), lastSeen: value(r), state: value(r), turns: value(r), tokens: value(r), prompt: value(r) } : value(r);
+		const hb = sanitizeHeartbeat(raw);
+		if (!hb) return;
+		expect(hb.v).toBe(1);
+		expect(hb.session.length > 0 && hb.session.length <= 500).toBe(true);
+		expect(Number.isInteger(hb.pid) && hb.pid > 0).toBe(true);
+		expect(["idle", "thinking", "tool"]).toContain(hb.state);
+		for (const n of [hb.turns, hb.toolCalls, hb.tokens]) expect(Number.isInteger(n) && n >= 0).toBe(true);
+		expect(hb.prompt.length).toBeLessThanOrEqual(500);
 	});
 });
