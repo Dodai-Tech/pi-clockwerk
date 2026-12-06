@@ -1,0 +1,2 @@
+# A fake JWT in the heartbeat test: it proves the prompt redaction masks that shape. Not a real token.
+2441322094310939f3a9b88272566ec38771440e:tests/heartbeat.test.ts:jwt:23
