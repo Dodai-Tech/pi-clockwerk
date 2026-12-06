@@ -33,7 +33,7 @@ def main [] {
     }
     let gone = missing $want {|w| on_npm $w }
     if ($gone | is-not-empty) {
-        print --stderr $"(ansi red)not on npm yet:(ansi reset) ($gone | str join ', '). Publish the clockwerk-sw-factory release that builds them first."
+        print --stderr $"(ansi red)not on npm yet:(ansi reset) ($gone | str join ', '). Publish the clockwerk release that builds them first."
         exit 1
     }
     print $"(ansi green)✓(ansi reset) all ($want | length) factory binary packages are on npm"

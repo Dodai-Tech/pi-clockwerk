@@ -21,7 +21,7 @@ pi install npm:pi-clockwerk
 - **Live agents.** Every pi session with this extension writes a small heartbeat file saying what it is
   doing (idle, thinking, running a tool), in which repo and branch, with which model. `/clockwerk agents`
   lists them; the status line shows `clockwerk: 3 agents, 1 working · 1 run`.
-- **Factory bridge.** The agent can hand a task to the [Clockwerk](https://github.com/sorinirimies/clockwerk-sw-factory)
+- **Factory bridge.** The agent can hand a task to the [Clockwerk](https://github.com/sorinirimies/clockwerk)
   software factory and read how it ended, without the factory's code entering its context.
 
 The plugin owns no factory logic: everything it shows or starts comes from the `clockwerk-cli` binary (JSON on stdout); the only thing it writes itself is its heartbeat.
