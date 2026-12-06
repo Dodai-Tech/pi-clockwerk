@@ -312,9 +312,15 @@ export default function (pi: ExtensionAPI) {
 						return;
 					}
 					case "workflows": {
-						const w = await cli.workflows(need().path);
+						const bin = need().path;
+						const w = await cli.workflows(bin);
 						if (!w.ok) throw new Error(w.error);
-						say(w.data.map((x) => `${x.name} — ${x.description}${x.example ? `\n    e.g. ${x.example}` : ""}`).join("\n"));
+						const lines = w.data.map((x) => `${x.name} — ${x.description}${x.example ? `\n    e.g. ${x.example}` : ""}`);
+						// your own recipes, run as `recipe:<name>`; a failing recipe list must not hide the built-ins
+						const rec = await cli.recipes(bin, { cwd: ctx.cwd });
+						if (rec.ok) for (const r of rec.data) lines.push(`recipe:${r.name} — ${r.description || r.steps.map((s) => s.name).join(" → ")}${r.read_only ? " (read-only)" : ""}`);
+						else lines.push(`recipes unavailable: ${rec.error}`);
+						say(lines.join("\n"));
 						return;
 					}
 					case "run":

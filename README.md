@@ -61,6 +61,7 @@ is unknown, or no binary is found; the binary's own message is passed on.
 | `/clockwerk watch` | show or hide the live agent list above the editor |
 | `/clockwerk runs` | recent factory runs and how they ended |
 | `/clockwerk workflows` | workflows the `clockwerk` binary offers |
+| `/clockwerk run recipe:<name> "<request>"` | run one of your own recipes (`recipes/<name>.toml`); `/clockwerk workflows` lists them |
 | `/clockwerk run scout "map where auth is handled; change nothing"` | start a factory run |
 | `/clockwerk logs <run id>` | the last lines a run printed |
 | `/clockwerk [approve\|reject] <run id>` | answer a run that is waiting for your yes before a commit |

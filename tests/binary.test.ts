@@ -104,6 +104,7 @@ describe("typed wrappers against a fake binary", () => {
 		"run logs": `echo '{"run_id":"r1","lines":["a","b"]}'`,
 		"run approve": `echo '{"run_id":"r1","approved":true}'`,
 		"run reject": `echo '{"run_id":"r1","approved":false}'`,
+		"recipe list": `echo '[{"name":"make-it","description":"build it","read_only":false,"agents":["writer"],"steps":[{"name":"w","kind":"agent"}]}]'`,
 		"routine list": `echo '[{"name":"nightly","schedule":"0 3 * * *","timezone":"UTC","target":"scout","status":"ok"}]'`,
 		"routine run": `echo '{"run_id":"rman","reused":false}'`,
 		"routine pause": `echo '{"routine":"nightly","paused":true}'`,
@@ -121,10 +122,17 @@ describe("typed wrappers against a fake binary", () => {
 		expect(await cli.runLogs(bin, "r1", 30)).toMatchObject({ ok: true, data: { lines: ["a", "b"] } });
 		expect(await cli.runApprove(bin, "r1")).toMatchObject({ ok: true, data: { approved: true } });
 		expect(await cli.runReject(bin, "r1")).toMatchObject({ ok: true, data: { approved: false } });
+		expect(await cli.recipes(bin)).toMatchObject({ ok: true, data: [{ name: "make-it" }] });
 		expect(await cli.routines(bin)).toMatchObject({ ok: true, data: [{ name: "nightly" }] });
 		expect(await cli.routineRun(bin, "nightly")).toMatchObject({ ok: true, data: { run_id: "rman" } });
 		expect(await cli.routinePause(bin, "nightly")).toMatchObject({ ok: true, data: { paused: true } });
 		expect(await cli.routineResume(bin, "nightly")).toMatchObject({ ok: true, data: { paused: false } });
+	});
+
+	test("a recipe name becomes --recipe and the placeholder workflow", async () => {
+		const logged = fakeCli({ "workflow run": `echo "$@" >> "$0.log"; echo '{"run_id":"abc"}'` });
+		await cli.runStart(logged, "recipe:make-it", "go", { key: "k1" });
+		expect((await Bun.file(`${logged}.log`).text()).trim()).toBe("workflow run --detach --key k1 --recipe make-it -- recipe go --json");
 	});
 
 	test("run start puts -- before the request so it may start with a dash", async () => {

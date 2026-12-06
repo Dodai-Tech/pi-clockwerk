@@ -91,7 +91,7 @@ export function parseCommand(args: string | undefined): Command {
 		case "run": {
 			const afterCmd = text.slice(cmd.length).trim();
 			const workflow = rest[0];
-			if (!workflow || !/^[a-z][a-z0-9-]{0,40}$/.test(workflow)) return { kind: "invalid", message: RUN_USAGE };
+			if (!workflow || !/^(recipe:[a-z0-9][a-z0-9_-]{0,63}|[a-z][a-z0-9-]{0,40})$/.test(workflow)) return { kind: "invalid", message: RUN_USAGE };
 			let request = afterCmd.slice(workflow.length).trim();
 			if (request.length >= 2 && request.startsWith('"') && request.endsWith('"')) request = request.slice(1, -1).trim();
 			return request ? { kind: "run", workflow, request } : { kind: "invalid", message: RUN_USAGE };

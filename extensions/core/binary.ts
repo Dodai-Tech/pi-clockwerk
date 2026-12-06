@@ -124,6 +124,14 @@ export interface Workflow {
 	example: string;
 }
 
+export interface RecipeInfo {
+	name: string;
+	description?: string;
+	read_only: boolean;
+	agents: string[];
+	steps: { name: string; kind: string; agent?: string | null }[];
+}
+
 export interface DoctorInfo {
 	version: string;
 	pi: boolean;
@@ -138,7 +146,12 @@ export const cli = {
 	live: (bin: string, o?: CallOptions) => call<LiveAgent[]>(bin, ["live"], o),
 	workflows: (bin: string, o?: CallOptions) => call<Workflow[]>(bin, ["workflow", "list"], o),
 	/** `key` is the tool call id: a retried call returns the first run instead of starting another. */
-	runStart: (bin: string, workflow: string, request: string, o?: CallOptions & { key?: string }) => call<{ run_id: string; reused?: boolean }>(bin, ["workflow", "run", "--detach", ...(o?.key ? ["--key", o.key] : []), "--", workflow, request], o),
+	/** `workflow` may be `recipe:<name>` to run a recipe (`recipes/<name>.toml`). */
+	runStart: (bin: string, workflow: string, request: string, o?: CallOptions & { key?: string }) => {
+		const recipe = workflow.startsWith("recipe:") ? workflow.slice("recipe:".length) : undefined;
+		return call<{ run_id: string; reused?: boolean }>(bin, ["workflow", "run", "--detach", ...(o?.key ? ["--key", o.key] : []), ...(recipe ? ["--recipe", recipe] : []), "--", recipe ? "recipe" : workflow, request], o);
+	},
+	recipes: (bin: string, o?: CallOptions) => call<RecipeInfo[]>(bin, ["recipe", "list"], o),
 	runStatus: (bin: string, id: string, o?: CallOptions) => call<RunInfo>(bin, ["run", "status", id], o),
 	runList: (bin: string, limit: number, o?: CallOptions) => call<RunInfo[]>(bin, ["run", "list", "--limit", String(limit)], o),
 	runKill: (bin: string, id: string, o?: CallOptions) => call<{ run_id: string; killed: boolean }>(bin, ["run", "kill", id], o),

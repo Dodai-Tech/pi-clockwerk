@@ -24,6 +24,7 @@ const healthy = (over: Record<string, string> = {}) =>
 		"run list": `echo '[${RUNNING.slice(1, -1)}]'`,
 		"run status": `echo '${FAILED}'`,
 		"run kill": `echo '{"run_id":"r1","killed":true}'`,
+		"recipe list": `echo '[{"name":"make-it","description":"build it","read_only":false,"agents":["writer"],"steps":[{"name":"w","kind":"agent"}]},{"name":"look","description":"","read_only":true,"agents":["scout"],"steps":[{"name":"a","kind":"agent"},{"name":"b","kind":"agent"}]}]'`,
 		"routine list": `echo '[{"name":"nightly","schedule":"0 3 * * *","timezone":"UTC","target":"scout","status":"failing","streak_fail":2,"last_run_id":"r9","next":${Date.now() + 7500000}}]'`,
 		"routine run": `echo '{"run_id":"rman"}'`,
 		"run logs": `echo '{"run_id":"r1","lines":["compiling","done"]}'`,
@@ -395,7 +396,9 @@ describe("/clockwerk", () => {
 		const x = await boot();
 		expect((await cmd(x, "agents"))[0]).toContain("▶(this) app@main");
 		expect((await cmd(x, "runs"))[0]).toContain("r1 · scout · running");
-		expect((await cmd(x, "workflows"))[0]).toContain("scout — map code\n    e.g. scout it\nbare — ");
+		const listed = (await cmd(x, "workflows"))[0];
+		expect(listed).toContain("scout — map code\n    e.g. scout it\nbare — ");
+		expect(listed).toContain("recipe:make-it — build it\nrecipe:look — a → b (read-only)");
 		const d = await cmd(x, "doctor");
 		expect(d[0]).toContain("clockwerk-cli 1.2.3 (config)");
 		expect(d[0]).toContain("repository set up: MISSING");

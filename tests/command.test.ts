@@ -19,6 +19,11 @@ describe("parseCommand", () => {
 		expect(parseCommand('run scout "')).toEqual({ kind: "run", workflow: "scout", request: '"' });
 	});
 
+	test("run accepts a recipe as recipe:<name>", () => {
+		expect(parseCommand("run recipe:make-it add a health endpoint")).toEqual({ kind: "run", workflow: "recipe:make-it", request: "add a health endpoint" });
+		for (const bad of ["run recipe: x", "run recipe:Bad x", "run recipe:-x y"]) expect(parseCommand(bad).kind).toBe("invalid");
+	});
+
 	test("run without a valid workflow or request is invalid", () => {
 		for (const bad of ["run", "run scout", "run Scout x", "run -x y", "run 1a y"]) expect(parseCommand(bad).kind).toBe("invalid");
 	});
