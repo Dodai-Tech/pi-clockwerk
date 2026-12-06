@@ -46,6 +46,7 @@ describe("formatRunInfo", () => {
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "running", started_at: "1970-01-01T00:00:05Z", phase: "build" }, 15_000)).toBe("x1 · scout · running · 10s · build");
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "passed", started_at: "garbage" }, 0)).toBe("x1 · scout · passed");
 		expect(formatRunInfo({ run_id: "x1", workflow: "build", status: "passed", branch: "clockwerk/x1" }, 0)).toBe("x1 · build · passed · branch clockwerk/x1");
+		expect(formatRunInfo({ run_id: "x2", workflow: "build", status: "paused", awaiting_approval: { phase: "commit", summary: "add x" } }, 0)).toBe("x2 · build · paused · waiting for approval before commit: add x");
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "failed", exit_code: 3, request: "r".repeat(80) }, 0)).toContain("failed (exit 3) · \"rrr");
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "failed", exit_code: null }, 0)).toBe("x1 · scout · failed");
 	});

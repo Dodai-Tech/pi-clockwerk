@@ -26,6 +26,8 @@ const healthy = (over: Record<string, string> = {}) =>
 		"run kill": `echo '{"run_id":"r1","killed":true}'`,
 		"routine list": `echo '[{"name":"nightly","schedule":"0 3 * * *","timezone":"UTC","target":"scout","status":"failing","streak_fail":2,"last_run_id":"r9","next":${Date.now() + 7500000}}]'`,
 		"routine run": `echo '{"run_id":"rman"}'`,
+		"run approve": `echo '{"run_id":"r1","approved":true}'`,
+		"run reject": `echo '{"error":"run \\"r1\\" is not waiting for an approval"}'; exit 1`,
 		"routine pause": `echo '{"routine":"nightly","paused":true}'`,
 		"routine resume": `echo '{"routine":"nightly","paused":false}'`,
 		doctor: `echo '{"version":"1.2.3","pi":true,"stamped":false,"database":false,"live_dir":true,"problems":["not set up"]}'`,
@@ -321,6 +323,16 @@ describe("routines", () => {
 		expect(await say("routine pause nightly")).toEqual(["paused nightly", "info"]);
 		expect(await say("routine resume nightly")).toEqual(["resumed nightly", "info"]);
 		expect(await say("routine nope")).toEqual([expect.stringContaining("Usage: /clockwerk routine"), "warning"]);
+	});
+
+	test("/clockwerk approve answers a run and reject passes the refusal on", async () => {
+		const x = await boot();
+		await x.commands.clockwerk!.handler("approve r1", x.ctx);
+		expect(lastNote(x.ctx)).toEqual(["approved r1", "info"]);
+		await x.commands.clockwerk!.handler("reject r1", x.ctx);
+		expect(lastNote(x.ctx)).toEqual(['run "r1" is not waiting for an approval', "warning"]);
+		await x.commands.clockwerk!.handler("approve", x.ctx);
+		expect(lastNote(x.ctx)[1]).toBe("warning");
 	});
 
 	test("the commands pass the binary's refusal on as a warning", async () => {

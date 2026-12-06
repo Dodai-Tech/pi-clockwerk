@@ -62,6 +62,7 @@ is unknown, or no binary is found; the binary's own message is passed on.
 | `/clockwerk runs` | recent factory runs and how they ended |
 | `/clockwerk workflows` | workflows the `clockwerk` binary offers |
 | `/clockwerk run scout "map where auth is handled; change nothing"` | start a factory run |
+| `/clockwerk [approve\|reject] <run id>` | answer a run that is waiting for your yes before a commit |
 | `/clockwerk routines` | repeating tasks (cron-like): schedule, what runs, next and last run, status |
 | `/clockwerk routine [run\|pause\|resume] <name>` | fire a routine now, stop it, or let it fire again |
 | `/clockwerk kill <run id>` | stop a running factory run |

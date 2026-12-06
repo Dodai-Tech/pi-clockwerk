@@ -101,6 +101,8 @@ describe("typed wrappers against a fake binary", () => {
 		"run status": `echo '{"error":"no run"}'; exit 2`,
 		"run kill": `echo '{"run_id":"abc","killed":true}'`,
 		doctor: `echo '{"version":"1","pi":true,"stamped":true,"database":true,"live_dir":true,"problems":[]}'`,
+		"run approve": `echo '{"run_id":"r1","approved":true}'`,
+		"run reject": `echo '{"run_id":"r1","approved":false}'`,
 		"routine list": `echo '[{"name":"nightly","schedule":"0 3 * * *","timezone":"UTC","target":"scout","status":"ok"}]'`,
 		"routine run": `echo '{"run_id":"rman","reused":false}'`,
 		"routine pause": `echo '{"routine":"nightly","paused":true}'`,
@@ -115,6 +117,8 @@ describe("typed wrappers against a fake binary", () => {
 		expect(await cli.runStatus(bin, "x")).toEqual({ ok: false, code: 2, error: "no run" });
 		expect(await cli.runKill(bin, "abc")).toMatchObject({ ok: true, data: { killed: true } });
 		expect(await cli.doctor(bin)).toMatchObject({ ok: true });
+		expect(await cli.runApprove(bin, "r1")).toMatchObject({ ok: true, data: { approved: true } });
+		expect(await cli.runReject(bin, "r1")).toMatchObject({ ok: true, data: { approved: false } });
 		expect(await cli.routines(bin)).toMatchObject({ ok: true, data: [{ name: "nightly" }] });
 		expect(await cli.routineRun(bin, "nightly")).toMatchObject({ ok: true, data: { run_id: "rman" } });
 		expect(await cli.routinePause(bin, "nightly")).toMatchObject({ ok: true, data: { paused: true } });

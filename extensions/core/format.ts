@@ -23,6 +23,8 @@ export interface RunInfo {
 	total_tokens?: number;
 	/** `clockwerk/<run_id>`: the branch a run worked on, kept for review. */
 	branch?: string | null;
+	/** What a paused run waits for. */
+	awaiting_approval?: { phase: string; summary: string; requested_at?: string } | null;
 }
 
 export const working = (a: LiveAgent): boolean => a.state !== "idle" && !a.silent;
@@ -114,6 +116,7 @@ export function formatRunInfo(r: RunInfo, now: number): string {
 	if (typeof started === "number" && Number.isFinite(started)) line += ` · ${ago(now - started)}`;
 	if (r.status === "running" && r.phase) line += ` · ${r.phase}`;
 	if (r.branch) line += ` · branch ${r.branch}`;
+	if (r.awaiting_approval) line += ` · waiting for approval before ${r.awaiting_approval.phase}: ${r.awaiting_approval.summary}`;
 	if (r.request) line += ` · "${r.request.length > 60 ? `${r.request.slice(0, 60)}…` : r.request}"`;
 	return line;
 }

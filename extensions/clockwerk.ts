@@ -326,6 +326,12 @@ export default function (pi: ExtensionAPI) {
 						say(r.data.killed ? `stopped ${cmd.id}` : `${cmd.id} was not running`, r.data.killed ? "info" : "warning");
 						return;
 					}
+					case "decide": {
+						const r = await (cmd.approve ? cli.runApprove(need().path, cmd.id, { cwd: ctx.cwd }) : cli.runReject(need().path, cmd.id, { cwd: ctx.cwd }));
+						if (!r.ok) return say(r.error, "warning");
+						say(`${cmd.approve ? "approved" : "rejected"} ${cmd.id}`);
+						return;
+					}
 					case "routines": {
 						const r = await cli.routines(need().path, { cwd: ctx.cwd });
 						if (!r.ok) throw new Error(r.error);

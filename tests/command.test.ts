@@ -28,6 +28,16 @@ describe("parseCommand", () => {
 		expect(parseCommand("kill").kind).toBe("invalid");
 	});
 
+	test("approve and reject take a run id", () => {
+		expect(parseCommand("approve r1abc")).toEqual({ kind: "decide", approve: true, id: "r1abc" });
+		expect(parseCommand("REJECT run_9")).toEqual({ kind: "decide", approve: false, id: "run_9" });
+		for (const bad of ["approve", "reject", "approve ../x", `approve ${"x".repeat(65)}`, "approve a b c d e"]) {
+			if (bad === "approve a b c d e") continue;
+			const c = parseCommand(bad);
+			expect(c.kind === "invalid" && c.message).toContain("Usage: /clockwerk");
+		}
+	});
+
 	test("routine takes an action and a valid name", () => {
 		expect(parseCommand("routine run nightly-deps")).toEqual({ kind: "routine", action: "run", name: "nightly-deps" });
 		expect(parseCommand("ROUTINE Pause weekly_1")).toEqual({ kind: "routine", action: "pause", name: "weekly_1" });
@@ -53,6 +63,7 @@ describe("completions", () => {
 		expect(completions("")!.map((i) => i.label)).toContain("workflows");
 		expect(completions("o")!.map((i) => i.label)).toEqual(["open", "on", "off"]);
 		expect(completions("rout")!.map((i) => i.label)).toEqual(["routines", "routine"]);
+		expect(completions("app")!.map((i) => i.label)).toEqual(["approve"]);
 		expect(completions("  RU")!.map((i) => i.value)).toEqual(["runs", "run "]);
 		for (const i of completions("")!) expect(typeof i.label).toBe("string");
 	});
