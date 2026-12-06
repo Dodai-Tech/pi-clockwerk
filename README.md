@@ -63,7 +63,7 @@ is unknown, or no binary is found; the binary's own message is passed on.
 | `/clockwerk workflows` | workflows the `clockwerk` binary offers |
 | `/clockwerk run scout "map where auth is handled; change nothing"` | start a factory run |
 | `/clockwerk routines` | repeating tasks (cron-like): schedule, what runs, next and last run, status |
-| `/clockwerk routine run\|pause\|resume <name>` | fire a routine now, stop it, or let it fire again |
+| `/clockwerk routine [run\|pause\|resume] <name>` | fire a routine now, stop it, or let it fire again |
 | `/clockwerk kill <run id>` | stop a running factory run |
 | `/clockwerk doctor` | check the binary, pi, this repository and the heartbeat directory |
 | `/clockwerk install` | build clockwerk-cli with cargo when no binary came with the plugin |

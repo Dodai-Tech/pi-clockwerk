@@ -9,7 +9,7 @@ const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").re
 
 /** `/clockwerk ...` spans, with `a|b` alternatives and <placeholders> expanded. */
 function documented(): string[] {
-	const PLACEHOLDERS: Record<string, string> = { "<run id>": "r1abc" };
+	const PLACEHOLDERS: Record<string, string> = { "<run id>": "r1abc", "<name>": "nightly" };
 	const out = new Set<string>();
 	for (const m of readme.matchAll(/`(\/clockwerk[^`]*)`/g)) {
 		let variants = [m[1]!.replace(/\\\|/g, "|")];
