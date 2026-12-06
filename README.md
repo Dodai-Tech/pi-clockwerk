@@ -36,7 +36,7 @@ version it was tested with (`CORE_VERSION`, currently 0.5.9), so plugin and bina
 The plugin looks for the binary in this order: the `binary` setting in `clockwerk.json`, the package for this
 machine, `clockwerk-cli` on PATH, `clockwerk` on PATH. Without one the heartbeat still works and the status line says
 `clockwerk: no binary`. On a platform without a package, `/clockwerk install` builds it with cargo in the background
-(from `~/Projects/clockwerk-sw-factory` when that checkout exists, else `cargo install clockwerk-cli --locked --version <CORE_VERSION>`),
+(from `~/Projects/clockwerk` when that checkout exists, else `cargo install clockwerk-cli --locked --version <CORE_VERSION>`),
 after a confirmation; set `"autoInstall": true` in `clockwerk.json` to skip the question. It never builds at session
 start, only when you or a tool call asks.
 

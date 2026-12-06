@@ -32,7 +32,7 @@ export interface InstallEnv {
 export function installPlan(env: InstallEnv = {}): InstallPlan | undefined {
 	const cargo = (env.cargo ?? (() => onPath("cargo")))();
 	if (!cargo) return undefined;
-	const checkout = join(env.home ?? homedir(), "Projects", "clockwerk-sw-factory", "crates", "clockwerk-cli");
+	const checkout = join(env.home ?? homedir(), "Projects", "clockwerk", "crates", "clockwerk-cli");
 	if ((env.exists ?? existsSync)(join(checkout, "Cargo.toml"))) return { cmd: cargo, args: ["install", "--path", checkout, "--locked", "--force"], from: checkout };
 	return { cmd: cargo, args: ["install", "clockwerk-cli", "--locked", "--version", CORE_VERSION], from: `crates.io clockwerk-cli ${CORE_VERSION}` };
 }

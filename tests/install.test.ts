@@ -12,7 +12,7 @@ describe("installPlan", () => {
 	});
 
 	test("a local checkout is built from source, otherwise the tested version comes from crates.io", () => {
-		const checkout = join("/h", "Projects", "clockwerk-sw-factory", "crates", "clockwerk-cli");
+		const checkout = join("/h", "Projects", "clockwerk", "crates", "clockwerk-cli");
 		const local = installPlan({ home: "/h", cargo: () => "/c/cargo", exists: (p) => p === join(checkout, "Cargo.toml") });
 		expect(local).toEqual({ cmd: "/c/cargo", args: ["install", "--path", checkout, "--locked", "--force"], from: checkout });
 		const remote = installPlan({ home: "/h", cargo: () => "/c/cargo", exists: () => false });

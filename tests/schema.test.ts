@@ -1,6 +1,6 @@
 // The heartbeat is the contract between this plugin (the writer) and clockwerk-core (the reader):
 // what Reporter writes must validate against the schema core generates from its Rust type, and the copy
-// kept here must be the one in the clockwerk-sw-factory checkout (contract.md §4).
+// kept here must be the one in the clockwerk checkout (contract.md §4).
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -47,8 +47,8 @@ describe("heartbeat schema", () => {
 		expect(validate({ v: 1, session: "s", pid: 1, startedAt: 0, lastSeen: 0, runId: null, extra: 1 })).toEqual([]);
 	});
 
-	test("the copy here is the one in the clockwerk-sw-factory checkout, when there is one", () => {
-		const theirs = join(homedir(), "Projects", "clockwerk-sw-factory", "schemas", "heartbeat.schema.json");
+	test("the copy here is the one in the clockwerk checkout, when there is one", () => {
+		const theirs = join(homedir(), "Projects", "clockwerk", "schemas", "heartbeat.schema.json");
 		if (!existsSync(theirs)) return;
 		expect(readFileSync(fixture, "utf8")).toBe(readFileSync(theirs, "utf8"));
 	});
