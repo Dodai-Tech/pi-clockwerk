@@ -17,6 +17,14 @@ describe("names and text", () => {
 		expect(liveDir()).toContain("clockwerk");
 	});
 
+	test("secrets are masked before a prompt is clipped and written", () => {
+		expect(clip("use sk-proj-abcdefghijklmnopqrstuvwx now")).toBe("use [redacted] now");
+		expect(clip("password=hunter2222 and Bearer abcdef1234567890xyz")).toBe("password=[redacted] and Bearer [redacted]");
+		expect(clip("AKIAIOSFODNN7EXAMPLE and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop")).toBe("[redacted] and [redacted]");
+		expect(clip(`${"x".repeat(100)} sk-proj-abcdefghijklmnopqrstuvwx`)).not.toContain("sk-proj");
+		expect(clip("the password field is required, and fn token_count() works")).toBe("the password field is required, and fn token_count() works");
+	});
+
 	test("clip flattens whitespace and cuts with an ellipsis", () => {
 		expect(clip(" a \n b ")).toBe("a b");
 		expect(clip("x".repeat(200))).toHaveLength(120);

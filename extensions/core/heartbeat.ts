@@ -54,9 +54,30 @@ export const safeName = (session: string): string => {
 
 export const heartbeatPath = (dir: string, session: string): string => join(dir, `${safeName(session)}.json`);
 
+/** Shapes that are secrets wherever they appear (a subset of clockwerk-core's redact.rs: the prompt is written to disk here). */
+const SECRET_PATTERNS: RegExp[] = [
+	/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+	/\bsk-[A-Za-z0-9_-]{16,}/g,
+	/\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+	/\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+	/\bglpat-[A-Za-z0-9_-]{16,}/g,
+	/\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
+	/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
+	/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+];
+const CONTEXT_PATTERNS: RegExp[] = [/(\bbearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, /(\b[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key)[a-z0-9_.-]*["']?\s*[:=]\s*["']?)[^\s"',;]{6,}/gi];
+
+/** Replace secrets with [redacted], so a key typed in a prompt is not left in a heartbeat file. */
+export const redact = (text: string): string => {
+	let out = text;
+	for (const re of SECRET_PATTERNS) out = out.replace(re, "[redacted]");
+	for (const re of CONTEXT_PATTERNS) out = out.replace(re, "$1[redacted]");
+	return out;
+};
+
 export const clip = (text: unknown, max = 120): string => {
 	if (typeof text !== "string") return "";
-	const flat = text.replace(/\s+/g, " ").trim();
+	const flat = redact(text).replace(/\s+/g, " ").trim();
 	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
 
