@@ -18,7 +18,7 @@ def "test mirror: only tags this host lacks, sorted and unique" [] {
 }
 
 def "test mirror: urls" [] {
-    assert equal (github_url "sorin/pi-x") "https://github.com/sorinirimies/pi-x.git"
+    assert equal (github_url "sorin/pi-x") "https://github.com/Dodai-Tech/pi-x.git"
     assert equal (dispatch_url "http://g" "o/r") "http://g/api/v1/repos/o/r/actions/workflows/release.yml/dispatches"
 }
 

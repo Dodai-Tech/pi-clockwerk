@@ -10,9 +10,9 @@
   "author": "Sorin Albu-Irimies",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sorinirimies/pi-clockwerk.git"
+    "url": "git+https://github.com/Dodai-Tech/pi-clockwerk.git"
   },
-  "homepage": "https://github.com/sorinirimies/pi-clockwerk#readme",
+  "homepage": "https://github.com/Dodai-Tech/pi-clockwerk#readme",
   "files": [
     "extensions",
     "README.md",

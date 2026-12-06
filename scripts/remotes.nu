@@ -14,7 +14,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 
 export const REMOTES = {
-    origin: "git@github.com:sorinirimies/pi-clockwerk.git"
+    origin: "git@github.com:Dodai-Tech/pi-clockwerk.git"
     gitea-starscream: "gitea@192.168.1.44:sorin/pi-clockwerk.git"
     gitea-microlab: "ssh://git@192.168.1.204:30009/sorin/pi-clockwerk.git"
     codeberg: "ssh://git@codeberg.org/sorinirimies/pi-clockwerk.git"

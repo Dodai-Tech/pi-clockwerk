@@ -1,10 +1,10 @@
 # pi-clockwerk
 
 [![npm](https://img.shields.io/npm/v/pi-clockwerk.svg)](https://www.npmjs.com/package/pi-clockwerk)
-[![CI](https://github.com/sorinirimies/pi-clockwerk/actions/workflows/ci.yml/badge.svg)](https://github.com/sorinirimies/pi-clockwerk/actions/workflows/ci.yml)
+[![CI](https://github.com/Dodai-Tech/pi-clockwerk/actions/workflows/ci.yml/badge.svg)](https://github.com/Dodai-Tech/pi-clockwerk/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Audit](https://github.com/sorinirimies/pi-clockwerk/actions/workflows/security.yml/badge.svg)](https://github.com/sorinirimies/pi-clockwerk/actions/workflows/security.yml)
-[![Fuzz](https://github.com/sorinirimies/pi-clockwerk/actions/workflows/fuzz.yml/badge.svg)](https://github.com/sorinirimies/pi-clockwerk/actions/workflows/fuzz.yml)
+[![Audit](https://github.com/Dodai-Tech/pi-clockwerk/actions/workflows/security.yml/badge.svg)](https://github.com/Dodai-Tech/pi-clockwerk/actions/workflows/security.yml)
+[![Fuzz](https://github.com/Dodai-Tech/pi-clockwerk/actions/workflows/fuzz.yml/badge.svg)](https://github.com/Dodai-Tech/pi-clockwerk/actions/workflows/fuzz.yml)
 
 Dashboard of every pi agent at work, and a bridge that hands tasks to the Clockwerk software factory
 
@@ -21,7 +21,7 @@ pi install npm:pi-clockwerk
 - **Live agents.** Every pi session with this extension writes a small heartbeat file saying what it is
   doing (idle, thinking, running a tool), in which repo and branch, with which model. `/clockwerk agents`
   lists them; the status line shows `clockwerk: 3 agents, 1 working · 1 run`.
-- **Factory bridge.** The agent can hand a task to the [Clockwerk](https://github.com/sorinirimies/clockwerk)
+- **Factory bridge.** The agent can hand a task to the [Clockwerk](https://github.com/Dodai-Tech/clockwerk)
   software factory and read how it ended, without the factory's code entering its context.
 
 The plugin owns no factory logic: everything it shows or starts comes from the `clockwerk-cli` binary (JSON on stdout); the only thing it writes itself is its heartbeat.

@@ -14,7 +14,7 @@
 
 use output.nu [write_output]
 
-export const GITHUB_OWNER = "sorinirimies"
+export const GITHUB_OWNER = "Dodai-Tech"
 
 # What to do given how the two main branches relate.
 export def plan [github_is_ancestor: bool, gitea_is_ancestor: bool]: nothing -> string {
