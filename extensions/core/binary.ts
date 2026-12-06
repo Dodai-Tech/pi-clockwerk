@@ -159,6 +159,8 @@ export const cli = {
 	runLogs: (bin: string, id: string, lines: number, o?: CallOptions) => call<{ run_id: string; lines: string[] }>(bin, ["run", "logs", id, "--lines", String(lines)], o),
 	runApprove: (bin: string, id: string, o?: CallOptions) => call<{ run_id: string; approved: boolean }>(bin, ["run", "approve", id], o),
 	runReject: (bin: string, id: string, o?: CallOptions) => call<{ run_id: string; approved: boolean }>(bin, ["run", "reject", id], o),
+	/** `file` holds the text of a routine file; the binary validates it and never overwrites. */
+	routineAdd: (bin: string, file: string, o?: CallOptions) => call<{ created: string }>(bin, ["routine", "add", "--file", file], o),
 	routines: (bin: string, o?: CallOptions) => call<RoutineRow[]>(bin, ["routine", "list"], o),
 	routineRun: (bin: string, name: string, o?: CallOptions) => call<{ run_id: string }>(bin, ["routine", "run", name], o),
 	routinePause: (bin: string, name: string, o?: CallOptions) => call<{ routine: string; paused: boolean }>(bin, ["routine", "pause", name], o),

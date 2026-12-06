@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { NO_BINARY, ROUTINES_DESCRIPTION, RUN_DESCRIPTION, STATUS_DESCRIPTION, statusText } from "../extensions/clockwerk.ts";
+import { NO_BINARY, ROUTINE_ADD_DESCRIPTION, ROUTINES_DESCRIPTION, RUN_DESCRIPTION, STATUS_DESCRIPTION, statusText } from "../extensions/clockwerk.ts";
 import { DEFAULT_CONFIG, agentDir } from "../extensions/core/config.ts";
 import { installHooks } from "../extensions/core/install.ts";
 import { type Heartbeat, heartbeatPath, liveDir } from "../extensions/core/heartbeat.ts";
@@ -26,6 +26,7 @@ const healthy = (over: Record<string, string> = {}) =>
 		"run kill": `echo '{"run_id":"r1","killed":true}'`,
 		"recipe list": `echo '[{"name":"make-it","description":"build it","read_only":false,"agents":["writer"],"steps":[{"name":"w","kind":"agent"}]},{"name":"look","description":"","read_only":true,"agents":["scout"],"steps":[{"name":"a","kind":"agent"},{"name":"b","kind":"agent"}]}]'`,
 		"routine list": `echo '[{"name":"nightly","schedule":"0 3 * * *","timezone":"UTC","target":"scout","status":"failing","streak_fail":2,"last_run_id":"r9","next":${Date.now() + 7500000}}]'`,
+		"routine add": `echo '{"created":"/repo/clockwerk/clockwerk_config/routines/ci.toml"}'`,
 		"routine run": `echo '{"run_id":"rman"}'`,
 		"run logs": `echo '{"run_id":"r1","lines":["compiling","done"]}'`,
 		"run approve": `echo '{"run_id":"r1","approved":true}'`,
@@ -61,6 +62,8 @@ describe("descriptions and status text", () => {
 		expect(tools.clockwerk_run!.description).toBe(RUN_DESCRIPTION);
 		expect(tools.clockwerk_status!.description).toBe(STATUS_DESCRIPTION);
 		expect(ROUTINES_DESCRIPTION.length).toBeLessThan(450);
+		expect(ROUTINE_ADD_DESCRIPTION.length).toBeLessThan(450);
+		expect(tools.clockwerk_routine_add!.description).toBe(ROUTINE_ADD_DESCRIPTION);
 		expect(tools.clockwerk_routines!.description).toBe(ROUTINES_DESCRIPTION);
 	});
 
@@ -366,6 +369,43 @@ describe("routines", () => {
 		expect(await say("routine pause ghost")).toEqual(["no routine", "warning"]);
 		expect(await say("routine resume ghost")).toEqual(["no routine", "warning"]);
 		expect(await say("routines")).toEqual(["clockwerk: bad file", "warning"]);
+	});
+});
+
+describe("clockwerk_routine_add", () => {
+	const add = (x: Awaited<ReturnType<typeof boot>>, toml: string, confirm?: (t: string, m: string) => Promise<boolean>) => {
+		(x.ctx.ui as any).confirm = confirm;
+		return x.tools.clockwerk_routine_add!.execute("id", { toml }, undefined, undefined, x.ctx);
+	};
+	const TOML = 'name = "ci"\nschedule = "every 6h"\n[target]\nagent = "scout"\nrequest = "check CI"\n[budget]\ncost = 1.0';
+
+	test("the user sees the routine and, once they confirm, it is added", async () => {
+		const x = await boot();
+		let shown = "";
+		const r = await add(x, TOML, async (title, message) => {
+			shown = `${title}|${message}`;
+			return true;
+		});
+		expect(shown).toContain("Schedule this routine?");
+		expect(shown).toContain('schedule = "every 6h"');
+		expect(r.content[0]!.text).toBe("Scheduled: /repo/clockwerk/clockwerk_config/routines/ci.toml");
+	});
+
+	test("no confirmation, a refusal or no dialog means nothing is scheduled", async () => {
+		const x = await boot();
+		await expect(add(x, TOML, async () => false)).rejects.toThrow("did not confirm");
+		await expect(add(x, TOML)).rejects.toThrow("did not confirm");
+		await expect(add(x, "  ")).rejects.toThrow("empty");
+		await expect(add(await boot({ enabled: false }), TOML, async () => true)).rejects.toThrow("/clockwerk on");
+	});
+
+	test("the binary's refusal reaches the model, and the temp file is gone either way", async () => {
+		const bad = await boot({ binary: healthy({ "routine add": `echo '{"error":"already exists"}'; exit 1` }) });
+		await expect(add(bad, TOML, async () => true)).rejects.toThrow("already exists");
+		const x = await boot({ binary: healthy({ "routine add": `cat "$4" > "$0.seen"; echo '{"created":"/x"}'` }) });
+		const bin = (await Bun.file(join(agentDir(), "clockwerk.json")).json()).binary as string;
+		await add(x, TOML, async () => true);
+		expect((await Bun.file(`${bin}.seen`).text()).trim()).toBe(TOML.trim());
 	});
 });
 

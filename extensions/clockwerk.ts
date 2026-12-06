@@ -6,6 +6,8 @@
  * heartbeat hooks, the tools, /clockwerk, the status line and the widget. Every hook fails open:
  * a throwing handler would block the tool in pi.
  */
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -24,6 +26,9 @@ export const STATUS_DESCRIPTION =
 
 export const ROUTINES_DESCRIPTION =
 	"List the Clockwerk routines (repeating tasks): schedule, what runs, next and last run, status (ok, failing, paused...). Read-only; the user starts, pauses and resumes them with /clockwerk routine.";
+
+export const ROUTINE_ADD_DESCRIPTION =
+	"Schedule a repeating task as a Clockwerk routine. Pass the text of a complete routine file (name, schedule, [target] with agent/workflow/recipe and request, [budget]). The user sees it and must confirm; nothing is scheduled otherwise. Use it after the user agrees a task should repeat.";
 
 export const NO_BINARY =
 	'clockwerk-cli was not found. It ships with pi-clockwerk on linux, macOS and windows x64/arm64 (reinstall the plugin), or install it with: cargo install clockwerk-cli --locked, or set "binary" in clockwerk.json.';
@@ -257,6 +262,32 @@ export default function (pi: ExtensionAPI) {
 			const r = await cli.routines((await needOrInstall()).path, { cwd: ctx?.cwd ?? cwd });
 			if (!r.ok) throw new Error(r.error);
 			return text(formatRoutines(r.data, Date.now()).join("\n"));
+		},
+	} as never);
+
+	pi.registerTool({
+		name: "clockwerk_routine_add",
+		label: "Clockwerk routine add",
+		description: ROUTINE_ADD_DESCRIPTION,
+		parameters: Type.Object({ toml: Type.String({ description: "The complete text of the routine file." }) }),
+		async execute(_id: string, params: { toml: string }, _signal: unknown, _update: unknown, ctx: Ctx & { ui: { confirm?: (t: string, m: string) => Promise<boolean> } }) {
+			const body = String(params?.toml ?? "").trim();
+			if (!body) throw new Error("The routine text is empty.");
+			if (!config.enabled) throw new Error("clockwerk is off. Ask the user to run /clockwerk on.");
+			const bin = (await needOrInstall()).path;
+			// the person decides: no dialog available means no routine
+			const ok = await ctx.ui.confirm?.("Schedule this routine?", body.slice(0, 1500));
+			if (!ok) throw new Error("The user did not confirm, so nothing was scheduled.");
+			const dir = await mkdtemp(join(tmpdir(), "clockwerk-routine-"));
+			try {
+				const file = join(dir, "routine.toml");
+				await writeFile(file, `${body}\n`, "utf8");
+				const r = await cli.routineAdd(bin, file, { cwd: ctx.cwd });
+				if (!r.ok) throw new Error(r.error);
+				return text(`Scheduled: ${r.data.created}`);
+			} finally {
+				await rm(dir, { recursive: true, force: true });
+			}
 		},
 	} as never);
 

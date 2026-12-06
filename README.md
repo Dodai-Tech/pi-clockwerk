@@ -45,6 +45,7 @@ start, only when you or a tool call asks.
 | Tool | What |
 |---|---|
 | `clockwerk_run` `{ workflow, request }` | start a workflow in the current repository as a background process; returns a run id at once |
+| `clockwerk_routine_add` `{ toml }` | schedule a repeating task: shows you the routine file and adds it only after you confirm |
 | `clockwerk_routines` | list the repeating tasks: schedule, target, next and last run, status (read-only) |
 | `clockwerk_status` `{ id? }` | pass or fail of recent runs (failed ones with the last error lines) and the agents working now |
 
