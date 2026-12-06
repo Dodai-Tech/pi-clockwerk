@@ -21,6 +21,8 @@ export interface RunInfo {
 	request?: string;
 	error?: string | null;
 	total_tokens?: number;
+	/** `clockwerk/<run_id>`: the branch a run worked on, kept for review. */
+	branch?: string | null;
 }
 
 export const working = (a: LiveAgent): boolean => a.state !== "idle" && !a.silent;
@@ -111,6 +113,7 @@ export function formatRunInfo(r: RunInfo, now: number): string {
 	const started = typeof r.started_at === "string" ? Date.parse(r.started_at) : r.started_at;
 	if (typeof started === "number" && Number.isFinite(started)) line += ` · ${ago(now - started)}`;
 	if (r.status === "running" && r.phase) line += ` · ${r.phase}`;
+	if (r.branch) line += ` · branch ${r.branch}`;
 	if (r.request) line += ` · "${r.request.length > 60 ? `${r.request.slice(0, 60)}…` : r.request}"`;
 	return line;
 }
