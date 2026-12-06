@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { activity, ago, compact, formatAgents, formatRunInfo, type LiveAgent, summary } from "../extensions/core/format.ts";
+import { activity, ago, compact, formatAgents, formatRoutines, formatRunInfo, inTime, type LiveAgent, type RoutineRow, summary } from "../extensions/core/format.ts";
 import type { Heartbeat } from "../extensions/core/heartbeat.ts";
 
 const hb = (o: Partial<Heartbeat> = {}): Heartbeat => ({ v: 1, session: "s", pid: 10, cwd: "/w", repo: "app", branch: "main", model: "p/m", state: "idle", tool: "", prompt: "", turns: 0, toolCalls: 0, tokens: 0, startedAt: 0, lastSeen: 100_000, ...o });
@@ -47,5 +47,31 @@ describe("formatRunInfo", () => {
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "passed", started_at: "garbage" }, 0)).toBe("x1 · scout · passed");
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "failed", exit_code: 3, request: "r".repeat(80) }, 0)).toContain("failed (exit 3) · \"rrr");
 		expect(formatRunInfo({ run_id: "x1", workflow: "scout", status: "failed", exit_code: null }, 0)).toBe("x1 · scout · failed");
+	});
+});
+
+describe("formatRoutines", () => {
+	const row = (o: Partial<RoutineRow> = {}): RoutineRow => ({ name: "nightly", schedule: "0 3 * * *", timezone: "UTC", target: "scout", status: "ok", ...o });
+
+	test("an empty list says where to add one", () => {
+		expect(formatRoutines([], 0)[0]).toContain("clockwerk/clockwerk_config/routines/");
+	});
+
+	test("status, schedule, target, next, last run and streak on one line", () => {
+		const line = formatRoutines([row({ next: 3 * 3600_000, last_run_id: "r1", streak_ok: 4 })], 0)[0]!;
+		expect(line).toBe("ok       nightly · 0 3 * * * (UTC) · scout · next in 3h · last r1 · 4 ok in a row");
+	});
+
+	test("failing and paused routines say why; unscheduled and never-run ones too", () => {
+		expect(formatRoutines([row({ status: "failing", streak_fail: 2, next: 60_000 })], 0)[0]).toContain("2 failed in a row");
+		const paused = formatRoutines([row({ status: "paused", paused_reason: "3 failures in a row", next: null })], 0)[0]!;
+		expect(paused).toContain("not scheduled");
+		expect(paused).toContain("never run");
+		expect(paused).toContain("no runs yet");
+		expect(paused).toEndWith("· 3 failures in a row");
+	});
+
+	test("inTime", () => {
+		expect([inTime(0), inTime(-5), inTime(120_000)]).toEqual(["now", "now", "2m"]);
 	});
 });

@@ -67,6 +67,43 @@ export function summary(agents: LiveAgent[]): string {
 	return `${n} agent${n === 1 ? "" : "s"}${w > 0 ? `, ${w} working` : ""}`;
 }
 
+/** `clockwerk-cli routine list --json` (docs/config.md). */
+export interface RoutineRow {
+	name: string;
+	description?: string;
+	schedule: string;
+	timezone: string;
+	target: string;
+	request?: string;
+	/** ok, failing, paused, disabled, running or new. */
+	status: string;
+	enabled?: boolean;
+	paused?: boolean;
+	paused_reason?: string | null;
+	next?: number | null;
+	last_slot?: number | null;
+	last_run_id?: string | null;
+	streak_ok?: number;
+	streak_fail?: number;
+}
+
+/** "in 5h", "in 2d", "now" for a time ahead. */
+export function inTime(ms: number): string {
+	return ms <= 0 ? "now" : ago(ms);
+}
+
+/** One line per routine for the user and the model. */
+export function formatRoutines(rows: RoutineRow[], now: number): string[] {
+	if (rows.length === 0) return ["no routines (add a file under clockwerk/clockwerk_config/routines/)"];
+	return rows.map((r) => {
+		const streak = (r.streak_fail ?? 0) > 0 ? `${r.streak_fail} failed in a row` : (r.streak_ok ?? 0) > 0 ? `${r.streak_ok} ok in a row` : "no runs yet";
+		const next = typeof r.next === "number" ? `next in ${inTime(r.next - now)}` : "not scheduled";
+		const last = r.last_run_id ? `last ${r.last_run_id}` : "never run";
+		const why = r.paused_reason ? ` · ${r.paused_reason}` : "";
+		return `${r.status.padEnd(8)} ${r.name} · ${r.schedule} (${r.timezone}) · ${r.target} · ${next} · ${last} · ${streak}${why}`;
+	});
+}
+
 /** One line for a run, from the CLI's JSON. */
 export function formatRunInfo(r: RunInfo, now: number): string {
 	let line = `${r.run_id} · ${r.workflow} · ${r.status}`;

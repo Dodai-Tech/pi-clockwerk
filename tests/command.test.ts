@@ -9,7 +9,7 @@ describe("parseCommand", () => {
 	});
 
 	test("simple words and their long forms", () => {
-		const table: [string, string][] = [["on", "on"], ["enable", "on"], ["off", "off"], ["disable", "off"], ["agents", "agents"], ["watch", "watch"], ["runs", "runs"], ["workflows", "workflows"], ["doctor", "doctor"], ["open", "open"], ["install", "install"], ["help", "help"], ["?", "help"]];
+		const table: [string, string][] = [["on", "on"], ["enable", "on"], ["off", "off"], ["disable", "off"], ["agents", "agents"], ["watch", "watch"], ["runs", "runs"], ["workflows", "workflows"], ["doctor", "doctor"], ["routines", "routines"], ["open", "open"], ["install", "install"], ["help", "help"], ["?", "help"]];
 		for (const [text, kind] of table) expect(parseCommand(text)).toEqual({ kind } as never);
 	});
 
@@ -28,6 +28,16 @@ describe("parseCommand", () => {
 		expect(parseCommand("kill").kind).toBe("invalid");
 	});
 
+	test("routine takes an action and a valid name", () => {
+		expect(parseCommand("routine run nightly-deps")).toEqual({ kind: "routine", action: "run", name: "nightly-deps" });
+		expect(parseCommand("ROUTINE Pause weekly_1")).toEqual({ kind: "routine", action: "pause", name: "weekly_1" });
+		expect(parseCommand("routine resume a")).toEqual({ kind: "routine", action: "resume", name: "a" });
+		for (const bad of ["routine", "routine run", "routine delete x", "routine run Bad Name", "routine run ../x", `routine run ${"x".repeat(65)}`]) {
+			const c = parseCommand(bad);
+			expect(c.kind === "invalid" && c.message).toContain("Usage: /clockwerk routine");
+		}
+	});
+
 	test("anything else is invalid and prints the usage", () => {
 		const c = parseCommand("bogus");
 		expect(c.kind === "invalid" && c.message).toContain(USAGE);
@@ -42,6 +52,7 @@ describe("completions", () => {
 	test("completes the top level by prefix, every item has a label", () => {
 		expect(completions("")!.map((i) => i.label)).toContain("workflows");
 		expect(completions("o")!.map((i) => i.label)).toEqual(["open", "on", "off"]);
+		expect(completions("rout")!.map((i) => i.label)).toEqual(["routines", "routine"]);
 		expect(completions("  RU")!.map((i) => i.value)).toEqual(["runs", "run "]);
 		for (const i of completions("")!) expect(typeof i.label).toBe("string");
 	});

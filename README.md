@@ -45,6 +45,7 @@ start, only when you or a tool call asks.
 | Tool | What |
 |---|---|
 | `clockwerk_run` `{ workflow, request }` | start a workflow in the current repository as a background process; returns a run id at once |
+| `clockwerk_routines` | list the repeating tasks: schedule, target, next and last run, status (read-only) |
 | `clockwerk_status` `{ id? }` | pass or fail of recent runs (failed ones with the last error lines) and the agents working now |
 
 `clockwerk_run` refuses when the plugin is off, the repository has no clockwerk config
@@ -61,6 +62,8 @@ is unknown, or no binary is found; the binary's own message is passed on.
 | `/clockwerk runs` | recent factory runs and how they ended |
 | `/clockwerk workflows` | workflows the `clockwerk` binary offers |
 | `/clockwerk run scout "map where auth is handled; change nothing"` | start a factory run |
+| `/clockwerk routines` | repeating tasks (cron-like): schedule, what runs, next and last run, status |
+| `/clockwerk routine run\|pause\|resume <name>` | fire a routine now, stop it, or let it fire again |
 | `/clockwerk kill <run id>` | stop a running factory run |
 | `/clockwerk doctor` | check the binary, pi, this repository and the heartbeat directory |
 | `/clockwerk install` | build clockwerk-cli with cargo when no binary came with the plugin |

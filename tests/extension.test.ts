@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { NO_BINARY, RUN_DESCRIPTION, STATUS_DESCRIPTION, statusText } from "../extensions/clockwerk.ts";
+import { NO_BINARY, ROUTINES_DESCRIPTION, RUN_DESCRIPTION, STATUS_DESCRIPTION, statusText } from "../extensions/clockwerk.ts";
 import { DEFAULT_CONFIG, agentDir } from "../extensions/core/config.ts";
 import { installHooks } from "../extensions/core/install.ts";
 import { type Heartbeat, heartbeatPath, liveDir } from "../extensions/core/heartbeat.ts";
@@ -24,6 +24,10 @@ const healthy = (over: Record<string, string> = {}) =>
 		"run list": `echo '[${RUNNING.slice(1, -1)}]'`,
 		"run status": `echo '${FAILED}'`,
 		"run kill": `echo '{"run_id":"r1","killed":true}'`,
+		"routine list": `echo '[{"name":"nightly","schedule":"0 3 * * *","timezone":"UTC","target":"scout","status":"failing","streak_fail":2,"last_run_id":"r9","next":${Date.now() + 7500000}}]'`,
+		"routine run": `echo '{"run_id":"rman"}'`,
+		"routine pause": `echo '{"routine":"nightly","paused":true}'`,
+		"routine resume": `echo '{"routine":"nightly","paused":false}'`,
 		doctor: `echo '{"version":"1.2.3","pi":true,"stamped":false,"database":false,"live_dir":true,"problems":["not set up"]}'`,
 		...over,
 	});
@@ -52,6 +56,8 @@ describe("descriptions and status text", () => {
 		const { tools } = load();
 		expect(tools.clockwerk_run!.description).toBe(RUN_DESCRIPTION);
 		expect(tools.clockwerk_status!.description).toBe(STATUS_DESCRIPTION);
+		expect(ROUTINES_DESCRIPTION.length).toBeLessThan(450);
+		expect(tools.clockwerk_routines!.description).toBe(ROUTINES_DESCRIPTION);
 	});
 
 	test("statusText", () => {
@@ -285,6 +291,55 @@ describe("clockwerk_status", () => {
 		const x = await boot({ binary: "/no/such/clockwerk-cli" });
 		expect((await status(x)).content[0]!.text).toContain("no runs yet"); // the call fails softly; the overview line says why
 		expect(NO_BINARY).toContain("cargo install clockwerk-cli");
+	});
+});
+
+describe("routines", () => {
+	const routines = (x: Awaited<ReturnType<typeof boot>>) => x.tools.clockwerk_routines!.execute("id", {}, undefined, undefined, x.ctx);
+
+	test("the tool lists them for the model, read-only", async () => {
+		const x = await boot();
+		const t = (await routines(x)).content[0]!.text;
+		expect(t).toContain("failing  nightly · 0 3 * * * (UTC) · scout · next in 2h · last r9 · 2 failed in a row");
+	});
+
+	test("the tool throws the binary's message and needs a binary", async () => {
+		const bad = await boot({ binary: healthy({ "routine list": `echo '{"error":"bad.toml: schedule"}'; exit 1` }) });
+		await expect(routines(bad)).rejects.toThrow("bad.toml: schedule");
+		const none = await boot({ binary: "", autoInstall: false });
+		await expect(routines(none)).rejects.toThrow("cargo install clockwerk-cli");
+	});
+
+	test("/clockwerk routines, and routine run, pause and resume", async () => {
+		const x = await boot();
+		const say = async (args: string) => {
+			await x.commands.clockwerk!.handler(args, x.ctx);
+			return lastNote(x.ctx);
+		};
+		expect((await say("routines"))[0]).toContain("failing  nightly");
+		expect(await say("routine run nightly")).toEqual(["started nightly as rman", "info"]);
+		expect(await say("routine pause nightly")).toEqual(["paused nightly", "info"]);
+		expect(await say("routine resume nightly")).toEqual(["resumed nightly", "info"]);
+		expect(await say("routine nope")).toEqual([expect.stringContaining("Usage: /clockwerk routine"), "warning"]);
+	});
+
+	test("the commands pass the binary's refusal on as a warning", async () => {
+		const x = await boot({
+			binary: healthy({
+				"routine run": `echo '{"error":"no routine \\"ghost\\""}'; exit 2`,
+				"routine pause": `echo '{"error":"no routine"}'; exit 2`,
+				"routine resume": `echo '{"error":"no routine"}'; exit 2`,
+				"routine list": `echo '{"error":"bad file"}'; exit 1`,
+			}),
+		});
+		const say = async (args: string) => {
+			await x.commands.clockwerk!.handler(args, x.ctx);
+			return lastNote(x.ctx);
+		};
+		expect(await say("routine run ghost")).toEqual(['no routine "ghost"', "warning"]);
+		expect(await say("routine pause ghost")).toEqual(["no routine", "warning"]);
+		expect(await say("routine resume ghost")).toEqual(["no routine", "warning"]);
+		expect(await say("routines")).toEqual(["clockwerk: bad file", "warning"]);
 	});
 });
 

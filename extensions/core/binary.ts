@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
-import type { LiveAgent, RunInfo } from "./format.ts";
+import type { LiveAgent, RoutineRow, RunInfo } from "./format.ts";
 
 /** The clockwerk-cli version this plugin was tested with: every @pi-clockwerk/* optional dependency in package.json is pinned to exactly this. */
 export const CORE_VERSION = "0.5.9";
@@ -143,4 +143,8 @@ export const cli = {
 	runList: (bin: string, limit: number, o?: CallOptions) => call<RunInfo[]>(bin, ["run", "list", "--limit", String(limit)], o),
 	runKill: (bin: string, id: string, o?: CallOptions) => call<{ run_id: string; killed: boolean }>(bin, ["run", "kill", id], o),
 	doctor: (bin: string, o?: CallOptions) => call<DoctorInfo>(bin, ["doctor"], o),
+	routines: (bin: string, o?: CallOptions) => call<RoutineRow[]>(bin, ["routine", "list"], o),
+	routineRun: (bin: string, name: string, o?: CallOptions) => call<{ run_id: string }>(bin, ["routine", "run", name], o),
+	routinePause: (bin: string, name: string, o?: CallOptions) => call<{ routine: string; paused: boolean }>(bin, ["routine", "pause", name], o),
+	routineResume: (bin: string, name: string, o?: CallOptions) => call<{ routine: string; paused: boolean }>(bin, ["routine", "resume", name], o),
 };

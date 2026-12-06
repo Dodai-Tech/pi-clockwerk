@@ -48,7 +48,7 @@ function fuzz(name: string, fn: (r: () => number) => void, iters = ITERS) {
 	});
 }
 
-const kinds = ["status", "on", "off", "agents", "watch", "runs", "workflows", "doctor", "open", "install", "run", "kill", "help", "invalid"];
+const kinds = ["status", "on", "off", "agents", "watch", "runs", "workflows", "doctor", "open", "install", "routines", "routine", "run", "kill", "help", "invalid"];
 
 /** Random JSON-ish value: numbers, text, nested objects and arrays. */
 function value(r: () => number, depth = 0): unknown {

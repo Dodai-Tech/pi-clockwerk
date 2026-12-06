@@ -12,7 +12,7 @@ import { Type } from "typebox";
 import { completions, HELP, parseCommand } from "./command/parse.ts";
 import { type ResolvedBinary, cli, resolveBinary } from "./core/binary.ts";
 import { type Config, DEFAULT_CONFIG, agentDir, readConfig, saveConfig } from "./core/config.ts";
-import { type LiveAgent, type RunInfo, formatAgents, formatRunInfo, summary } from "./core/format.ts";
+import { type LiveAgent, type RunInfo, formatAgents, formatRoutines, formatRunInfo, summary } from "./core/format.ts";
 import { clip, gitInfo, liveDir, Reporter } from "./core/heartbeat.ts";
 import { installHooks } from "./core/install.ts";
 import { openWeb } from "./core/web.ts";
@@ -21,6 +21,9 @@ export const RUN_DESCRIPTION =
 	"Hand a task to the Clockwerk software factory: starts a workflow (scout, plan, build, review...) as a background process in the current repository. Agents with tools edit files there, so do not edit the same files meanwhile. Returns a run id at once; check it with clockwerk_status. Needs a repo set up with clockwerk.";
 export const STATUS_DESCRIPTION =
 	"Say how Clockwerk factory runs ended (passed or failed, with the error) and which pi agents are working now. Pass id for one run. Never returns code.";
+
+export const ROUTINES_DESCRIPTION =
+	"List the Clockwerk routines (repeating tasks): schedule, what runs, next and last run, status (ok, failing, paused...). Read-only; the user starts, pauses and resumes them with /clockwerk routine.";
 
 export const NO_BINARY =
 	'clockwerk-cli was not found. It ships with pi-clockwerk on linux, macOS and windows x64/arm64 (reinstall the plugin), or install it with: cargo install clockwerk-cli --locked, or set "binary" in clockwerk.json.';
@@ -245,6 +248,18 @@ export default function (pi: ExtensionAPI) {
 		},
 	} as never);
 
+	pi.registerTool({
+		name: "clockwerk_routines",
+		label: "Clockwerk routines",
+		description: ROUTINES_DESCRIPTION,
+		parameters: Type.Object({}),
+		async execute(_id: string, _params: unknown, _signal: unknown, _update: unknown, ctx: Ctx) {
+			const r = await cli.routines((await needOrInstall()).path, { cwd: ctx?.cwd ?? cwd });
+			if (!r.ok) throw new Error(r.error);
+			return text(formatRoutines(r.data, Date.now()).join("\n"));
+		},
+	} as never);
+
 	pi.registerCommand("clockwerk", {
 		description: "Clockwerk: status, agents, watch, runs, workflows, run, kill, doctor, open, on, off, help",
 		getArgumentCompletions: (prefix: string) => completions(prefix),
@@ -310,6 +325,24 @@ export default function (pi: ExtensionAPI) {
 						if (!r.ok) return say(r.error, "warning");
 						say(r.data.killed ? `stopped ${cmd.id}` : `${cmd.id} was not running`, r.data.killed ? "info" : "warning");
 						return;
+					}
+					case "routines": {
+						const r = await cli.routines(need().path, { cwd: ctx.cwd });
+						if (!r.ok) throw new Error(r.error);
+						say(formatRoutines(r.data, Date.now()).join("\n"));
+						return;
+					}
+					case "routine": {
+						const bin = need().path;
+						const o = { cwd: ctx.cwd };
+						if (cmd.action === "run") {
+							const r = await cli.routineRun(bin, cmd.name, o);
+							if (!r.ok) return say(r.error, "warning");
+							return say(`started ${cmd.name} as ${r.data.run_id}`);
+						}
+						const r = await (cmd.action === "pause" ? cli.routinePause(bin, cmd.name, o) : cli.routineResume(bin, cmd.name, o));
+						if (!r.ok) return say(r.error, "warning");
+						return say(`${cmd.action === "pause" ? "paused" : "resumed"} ${cmd.name}`);
 					}
 					case "doctor": {
 						const d = await cli.doctor(need().path, { cwd: ctx.cwd });

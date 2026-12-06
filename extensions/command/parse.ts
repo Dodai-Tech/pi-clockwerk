@@ -11,12 +11,14 @@ export type Command =
 	| { kind: "doctor" }
 	| { kind: "open" }
 	| { kind: "install" }
+	| { kind: "routines" }
+	| { kind: "routine"; action: "run" | "pause" | "resume"; name: string }
 	| { kind: "run"; workflow: string; request: string }
 	| { kind: "kill"; id: string }
 	| { kind: "help" }
 	| { kind: "invalid"; message: string };
 
-export const USAGE = "Usage: /clockwerk [status] · agents · watch · runs · workflows · run <workflow> <request> · kill <id> · doctor · open · install · on · off · help";
+export const USAGE = "Usage: /clockwerk [status] · agents · watch · runs · workflows · run <workflow> <request> · kill <id> · routines · routine run|pause|resume <name> · doctor · open · install · on · off · help";
 
 export const HELP: string[] = [
 	"/clockwerk — agents at work and factory runs",
@@ -26,6 +28,8 @@ export const HELP: string[] = [
 	"/clockwerk workflows — workflows the clockwerk binary offers",
 	"/clockwerk run scout \"map where auth is handled; change nothing\" — start a factory run",
 	"/clockwerk kill <run id> — stop a running factory run",
+	"/clockwerk routines — repeating tasks: schedule, what runs, next and last run, status",
+	"/clockwerk routine run|pause|resume <name> — fire a routine now, stop it, or let it fire again",
 	"/clockwerk doctor — check the binary, pi, this repository and the heartbeat directory",
 	"/clockwerk open — open the web view of every agent (needs clockwerk-web)",
 	"/clockwerk install — build clockwerk-cli with cargo when no binary came with the plugin",
@@ -61,6 +65,14 @@ export function parseCommand(args: string | undefined): Command {
 			return { kind: "open" };
 		case "install":
 			return { kind: "install" };
+		case "routines":
+			return { kind: "routines" };
+		case "routine": {
+			const action = rest[0]?.toLowerCase();
+			const name = rest[1];
+			if ((action === "run" || action === "pause" || action === "resume") && name && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(name)) return { kind: "routine", action, name };
+			return { kind: "invalid", message: "Usage: /clockwerk routine run|pause|resume <name>   (names: /clockwerk routines)" };
+		}
 		case "run": {
 			const afterCmd = text.slice(cmd.length).trim();
 			const workflow = rest[0];
@@ -94,6 +106,8 @@ const TOP_LEVEL: CompletionItem[] = [
 	{ value: "workflows", label: "workflows", description: "Workflows the clockwerk binary offers" },
 	{ value: "run ", label: "run", description: "Start a factory run: /clockwerk run <workflow> <request>" },
 	{ value: "kill ", label: "kill", description: "Stop a running factory run: /clockwerk kill <run id>" },
+	{ value: "routines", label: "routines", description: "Repeating tasks: schedule, status, next and last run" },
+	{ value: "routine ", label: "routine", description: "Fire, pause or resume a routine: /clockwerk routine run|pause|resume <name>" },
 	{ value: "doctor", label: "doctor", description: "Check the binary, pi, this repository and the heartbeat directory" },
 	{ value: "open", label: "open", description: "Open the web view of every agent" },
 	{ value: "install", label: "install", description: "Build clockwerk-cli with cargo when none came with the plugin" },
