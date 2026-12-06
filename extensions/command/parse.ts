@@ -12,6 +12,7 @@ export type Command =
 	| { kind: "open" }
 	| { kind: "install" }
 	| { kind: "routines" }
+	| { kind: "logs"; id: string }
 	| { kind: "decide"; approve: boolean; id: string }
 	| { kind: "routine"; action: "run" | "pause" | "resume"; name: string }
 	| { kind: "run"; workflow: string; request: string }
@@ -19,7 +20,7 @@ export type Command =
 	| { kind: "help" }
 	| { kind: "invalid"; message: string };
 
-export const USAGE = "Usage: /clockwerk [status] · agents · watch · runs · workflows · run <workflow> <request> · kill <id> · approve <id> · reject <id> · routines · routine run|pause|resume <name> · doctor · open · install · on · off · help";
+export const USAGE = "Usage: /clockwerk [status] · agents · watch · runs · workflows · run <workflow> <request> · kill <id> · logs <id> · approve <id> · reject <id> · routines · routine run|pause|resume <name> · doctor · open · install · on · off · help";
 
 export const HELP: string[] = [
 	"/clockwerk — agents at work and factory runs",
@@ -29,6 +30,7 @@ export const HELP: string[] = [
 	"/clockwerk workflows — workflows the clockwerk binary offers",
 	"/clockwerk run scout \"map where auth is handled; change nothing\" — start a factory run",
 	"/clockwerk kill <run id> — stop a running factory run",
+	"/clockwerk logs <run id> — the last lines a run printed",
 	"/clockwerk approve|reject <run id> — answer a run that is waiting for your yes before a commit",
 	"/clockwerk routines — repeating tasks: schedule, what runs, next and last run, status",
 	"/clockwerk routine run|pause|resume <name> — fire a routine now, stop it, or let it fire again",
@@ -67,6 +69,11 @@ export function parseCommand(args: string | undefined): Command {
 			return { kind: "open" };
 		case "install":
 			return { kind: "install" };
+		case "logs": {
+			const id = rest[0];
+			if (id && /^[A-Za-z0-9_-]{1,64}$/.test(id)) return { kind: "logs", id };
+			return { kind: "invalid", message: "Usage: /clockwerk logs <run id>   (ids: /clockwerk runs)" };
+		}
 		case "approve":
 		case "reject": {
 			const id = rest[0];
@@ -114,6 +121,7 @@ const TOP_LEVEL: CompletionItem[] = [
 	{ value: "workflows", label: "workflows", description: "Workflows the clockwerk binary offers" },
 	{ value: "run ", label: "run", description: "Start a factory run: /clockwerk run <workflow> <request>" },
 	{ value: "kill ", label: "kill", description: "Stop a running factory run: /clockwerk kill <run id>" },
+	{ value: "logs ", label: "logs", description: "The last lines a run printed: /clockwerk logs <run id>" },
 	{ value: "approve ", label: "approve", description: "Let a run that waits for your yes go on: /clockwerk approve <run id>" },
 	{ value: "reject ", label: "reject", description: "Stop a run that waits for your yes: /clockwerk reject <run id>" },
 	{ value: "routines", label: "routines", description: "Repeating tasks: schedule, status, next and last run" },

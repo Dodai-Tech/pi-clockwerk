@@ -143,6 +143,7 @@ export const cli = {
 	runList: (bin: string, limit: number, o?: CallOptions) => call<RunInfo[]>(bin, ["run", "list", "--limit", String(limit)], o),
 	runKill: (bin: string, id: string, o?: CallOptions) => call<{ run_id: string; killed: boolean }>(bin, ["run", "kill", id], o),
 	doctor: (bin: string, o?: CallOptions) => call<DoctorInfo>(bin, ["doctor"], o),
+	runLogs: (bin: string, id: string, lines: number, o?: CallOptions) => call<{ run_id: string; lines: string[] }>(bin, ["run", "logs", id, "--lines", String(lines)], o),
 	runApprove: (bin: string, id: string, o?: CallOptions) => call<{ run_id: string; approved: boolean }>(bin, ["run", "approve", id], o),
 	runReject: (bin: string, id: string, o?: CallOptions) => call<{ run_id: string; approved: boolean }>(bin, ["run", "reject", id], o),
 	routines: (bin: string, o?: CallOptions) => call<RoutineRow[]>(bin, ["routine", "list"], o),

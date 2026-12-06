@@ -28,6 +28,14 @@ describe("parseCommand", () => {
 		expect(parseCommand("kill").kind).toBe("invalid");
 	});
 
+	test("logs takes a run id", () => {
+		expect(parseCommand("logs r1abc")).toEqual({ kind: "logs", id: "r1abc" });
+		for (const bad of ["logs", "logs ../x"]) {
+			const c = parseCommand(bad);
+			expect(c.kind === "invalid" && c.message).toContain("Usage: /clockwerk logs");
+		}
+	});
+
 	test("approve and reject take a run id", () => {
 		expect(parseCommand("approve r1abc")).toEqual({ kind: "decide", approve: true, id: "r1abc" });
 		expect(parseCommand("REJECT run_9")).toEqual({ kind: "decide", approve: false, id: "run_9" });

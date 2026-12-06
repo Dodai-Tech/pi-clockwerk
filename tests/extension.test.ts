@@ -26,6 +26,7 @@ const healthy = (over: Record<string, string> = {}) =>
 		"run kill": `echo '{"run_id":"r1","killed":true}'`,
 		"routine list": `echo '[{"name":"nightly","schedule":"0 3 * * *","timezone":"UTC","target":"scout","status":"failing","streak_fail":2,"last_run_id":"r9","next":${Date.now() + 7500000}}]'`,
 		"routine run": `echo '{"run_id":"rman"}'`,
+		"run logs": `echo '{"run_id":"r1","lines":["compiling","done"]}'`,
 		"run approve": `echo '{"run_id":"r1","approved":true}'`,
 		"run reject": `echo '{"error":"run \\"r1\\" is not waiting for an approval"}'; exit 1`,
 		"routine pause": `echo '{"routine":"nightly","paused":true}'`,
@@ -323,6 +324,18 @@ describe("routines", () => {
 		expect(await say("routine pause nightly")).toEqual(["paused nightly", "info"]);
 		expect(await say("routine resume nightly")).toEqual(["resumed nightly", "info"]);
 		expect(await say("routine nope")).toEqual([expect.stringContaining("Usage: /clockwerk routine"), "warning"]);
+	});
+
+	test("/clockwerk logs shows the tail, or says nothing was printed", async () => {
+		const x = await boot();
+		await x.commands.clockwerk!.handler("logs r1", x.ctx);
+		expect(lastNote(x.ctx)).toEqual(["compiling\ndone", "info"]);
+		const empty = await boot({ binary: healthy({ "run logs": `echo '{"run_id":"r1","lines":[]}'` }) });
+		await empty.commands.clockwerk!.handler("logs r1", empty.ctx);
+		expect(lastNote(empty.ctx)[0]).toBe("r1 has printed nothing");
+		const bad = await boot({ binary: healthy({ "run logs": `echo '{"error":"no run"}'; exit 2` }) });
+		await bad.commands.clockwerk!.handler("logs r1", bad.ctx);
+		expect(lastNote(bad.ctx)).toEqual(["no run", "warning"]);
 	});
 
 	test("/clockwerk approve answers a run and reject passes the refusal on", async () => {
