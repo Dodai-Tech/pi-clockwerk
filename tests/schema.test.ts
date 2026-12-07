@@ -1,12 +1,11 @@
-// The heartbeat is the contract between this plugin (the writer) and clockwerk-core (the reader):
-// what Reporter writes must validate against the schema core generates from its Rust type, and the copy
-// kept here must be the one in the clockwerk checkout (contract.md §4).
+// `clockwerk-cli live --json` is how this plugin reads agents: what it holds as a heartbeat (`Reporter.current`, the shape it shows
+// and reports) must validate against the schema core generates from its Rust type, and the copy kept here must be the one in the
+// clockwerk checkout (contract.md §4).
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Reporter } from "../extensions/core/heartbeat.ts";
-import { tmp } from "./helpers.ts";
 
 const fixture = join(import.meta.dir, "fixtures", "heartbeat.schema.json");
 const schema = JSON.parse(readFileSync(fixture, "utf8")) as { required: string[]; properties: Record<string, { type: string | string[]; minimum?: number }>; additionalProperties?: boolean };
@@ -30,14 +29,14 @@ function validate(value: Record<string, unknown>): string[] {
 }
 
 describe("heartbeat schema", () => {
-	test("a heartbeat written by Reporter validates, idle and busy, with and without a run", async () => {
-		const dir = tmp("schema-");
-		const r = new Reporter(dir, { session: "s1", pid: process.pid, cwd: "/w", repo: "w", branch: "main", model: "p/m" });
+	test("a heartbeat held by Reporter validates, idle and busy, with and without a run", async () => {
+		const send = async () => true;
+		const r = new Reporter(send, { session: "s1", pid: process.pid, cwd: "/w", repo: "w", branch: "main", model: "p/m" });
 		await r.update();
-		expect(validate(JSON.parse(readFileSync(join(dir, "s1.json"), "utf8")))).toEqual([]);
-		const r2 = new Reporter(dir, { session: "s2", pid: process.pid, cwd: "/w", repo: "w", branch: "", model: "", runId: "r1", agent: "builder" });
+		expect(validate({ ...r.current })).toEqual([]);
+		const r2 = new Reporter(send, { session: "s2", pid: process.pid, cwd: "/w", repo: "w", branch: "", model: "", runId: "r1", agent: "builder" });
 		await r2.update({ state: "tool", tool: "bash", prompt: "x", turns: 2, toolCalls: 3, tokens: 99 });
-		expect(validate(JSON.parse(readFileSync(join(dir, "s2.json"), "utf8")))).toEqual([]);
+		expect(validate({ ...r2.current })).toEqual([]);
 	});
 
 	test("the validator itself catches what it should", () => {

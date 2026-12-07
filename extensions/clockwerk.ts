@@ -15,7 +15,7 @@ import { completions, HELP, parseCommand } from "./command/parse.ts";
 import { type ResolvedBinary, cli, resolveBinary } from "./core/binary.ts";
 import { type Config, DEFAULT_CONFIG, agentDir, readConfig, saveConfig } from "./core/config.ts";
 import { type LiveAgent, type RunInfo, formatAgents, formatRoutines, formatRunInfo, summary } from "./core/format.ts";
-import { clip, gitInfo, liveDir, Reporter } from "./core/heartbeat.ts";
+import { clip, gitInfo, Reporter } from "./core/heartbeat.ts";
 import { installHooks } from "./core/install.ts";
 import { openWeb } from "./core/web.ts";
 
@@ -109,12 +109,18 @@ export default function (pi: ExtensionAPI) {
 		timer = undefined;
 	};
 
+	/** Hand a heartbeat to the binary; without one nothing is reported (the status line says "no binary"). */
+	const send = async (args: string[]): Promise<boolean> => {
+		const bin = binary();
+		return bin ? (await cli.heartbeat(bin.path, args)).ok : false;
+	};
+
 	const startReporting = async (ctx: Ctx) => {
 		ui = ctx.ui;
 		cwd = ctx.cwd;
 		sessionId = ctx.sessionManager.getSessionId();
 		const git = await gitInfo(ctx.cwd);
-		reporter = new Reporter(liveDir(), {
+		reporter = new Reporter(send, {
 			session: sessionId,
 			pid: process.pid,
 			cwd: ctx.cwd,

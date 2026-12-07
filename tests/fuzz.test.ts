@@ -9,7 +9,7 @@
 import { describe, expect, it } from "bun:test";
 import { parseCommand } from "../extensions/command/parse.ts";
 import { sanitizeConfig } from "../extensions/core/config.ts";
-import { sanitizeHeartbeat } from "../extensions/core/heartbeat.ts";
+import { heartbeatArgs, type Heartbeat } from "../extensions/core/heartbeat.ts";
 
 const ITERS = Number(process.env.FUZZ_ITERS ?? 400);
 const SEED = Number(process.env.FUZZ_SEED ?? Math.floor(Math.random() * 2 ** 31));
@@ -79,15 +79,10 @@ describe("fuzz", () => {
 		expect(c.binary.length <= 500 && c.binary === c.binary.trim()).toBe(true);
 	});
 
-	fuzz("sanitizeHeartbeat never throws; a result is always well formed", (r) => {
-		const raw = r() < 0.6 ? { v: 1, session: value(r), pid: value(r), startedAt: value(r), lastSeen: value(r), state: value(r), turns: value(r), tokens: value(r), prompt: value(r) } : value(r);
-		const hb = sanitizeHeartbeat(raw);
-		if (!hb) return;
-		expect(hb.v).toBe(1);
-		expect(hb.session.length > 0 && hb.session.length <= 500).toBe(true);
-		expect(Number.isInteger(hb.pid) && hb.pid > 0).toBe(true);
-		expect(["idle", "thinking", "tool"]).toContain(hb.state);
-		for (const n of [hb.turns, hb.toolCalls, hb.tokens]) expect(Number.isInteger(n) && n >= 0).toBe(true);
-		expect(hb.prompt.length).toBeLessThanOrEqual(500);
+	fuzz("heartbeatArgs never throws and every argument is one --key=value", (r) => {
+		const hb = { v: 1, session: text(r, 20), pid: Math.floor(r() * 99999), cwd: text(r, 30), repo: text(r, 10), branch: text(r, 10), model: text(r, 10), state: "tool", tool: text(r, 8), prompt: text(r, 200), turns: Math.floor(r() * 50), toolCalls: Math.floor(r() * 50), tokens: Math.floor(r() * 1e6), startedAt: 0, lastSeen: 0 } as Heartbeat;
+		const args = heartbeatArgs(hb);
+		expect(args.length).toBeGreaterThanOrEqual(12);
+		for (const a of args) expect(/^--[a-z-]+=/.test(a)).toBe(true);
 	});
 });

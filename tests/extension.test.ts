@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { NO_BINARY, ROUTINE_ADD_DESCRIPTION, ROUTINES_DESCRIPTION, RUN_DESCRIPTION, STATUS_DESCRIPTION, statusText } from "../extensions/clockwerk.ts";
 import { DEFAULT_CONFIG, agentDir } from "../extensions/core/config.ts";
 import { installHooks } from "../extensions/core/install.ts";
-import { type Heartbeat, heartbeatPath, liveDir } from "../extensions/core/heartbeat.ts";
+import type { Heartbeat } from "../extensions/core/heartbeat.ts";
 import { fakeCli, fakeCtx, load, resetAgentDir, sleep, writeConfig } from "./helpers.ts";
 
-const hbFile = (session = "sess-1") => heartbeatPath(liveDir(), session);
+const hbFile = (session = "sess-1") => join(process.env.FAKE_HB_DIR ?? "", `${session}.json`);
 const hb = () => JSON.parse(readFileSync(hbFile(), "utf8")) as Heartbeat;
 const lastNote = (c: ReturnType<typeof fakeCtx>) => c.notes[c.notes.length - 1]!;
 
@@ -83,11 +83,14 @@ describe("heartbeat hooks", () => {
 		expect(ctx.status.clockwerk).toBe("clockwerk: 1 agent, 1 working · 1 run");
 	});
 
-	test("the heartbeat is written even when no binary is found; the status line says so", async () => {
+	test("with no binary there is nobody to report to: no heartbeat, and the status line says so", async () => {
 		const { ctx } = await boot({ binary: "" }); // nothing packaged, none on PATH in tests
 		const real = process.env.PATH;
-		expect(existsSync(hbFile())).toBe(true);
-		if (!real?.split(":").some((d) => existsSync(join(d, "clockwerk-cli")) || existsSync(join(d, "clockwerk")))) expect(ctx.status.clockwerk).toBe("clockwerk: no binary");
+		const found = real?.split(":").some((d) => existsSync(join(d, "clockwerk-cli")) || existsSync(join(d, "clockwerk")));
+		if (!found) {
+			expect(existsSync(hbFile())).toBe(false);
+			expect(ctx.status.clockwerk).toBe("clockwerk: no binary");
+		}
 	});
 
 	test("a run's environment links the session to it", async () => {

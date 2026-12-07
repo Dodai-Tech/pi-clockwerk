@@ -18,13 +18,13 @@ pi install npm:pi-clockwerk
 
 ## What it does
 
-- **Live agents.** Every pi session with this extension writes a small heartbeat file saying what it is
+- **Live agents.** Every pi session with this extension reports a heartbeat saying what it is
   doing (idle, thinking, running a tool), in which repo and branch, with which model. `/clockwerk agents`
   lists them; the status line shows `clockwerk: 3 agents, 1 working · 1 run`.
 - **Factory bridge.** The agent can hand a task to the [Clockwerk](https://github.com/Dodai-Tech/clockwerk)
   software factory and read how it ended, without the factory's code entering its context.
 
-The plugin owns no factory logic: everything it shows or starts comes from the `clockwerk-cli` binary (JSON on stdout); the only thing it writes itself is its heartbeat.
+The plugin owns no factory logic: everything it shows or starts comes from the `clockwerk-cli` binary (JSON on stdout); even the heartbeat is made by `clockwerk-cli heartbeat`: the plugin only tells it what the session is doing.
 
 ## The binary
 
@@ -34,7 +34,7 @@ The plugin owns no factory logic: everything it shows or starts comes from the `
 version it was tested with (`CORE_VERSION`, currently 0.5.9), so plugin and binary never drift apart.
 
 The plugin looks for the binary in this order: the `binary` setting in `clockwerk.json`, the package for this
-machine, `clockwerk-cli` on PATH, `clockwerk` on PATH. Without one the heartbeat still works and the status line says
+machine, `clockwerk-cli` on PATH, `clockwerk` on PATH. Without one there is nobody to report to (no heartbeat) and the status line says
 `clockwerk: no binary`. On a platform without a package, `/clockwerk install` builds it with cargo in the background
 (from `~/Projects/clockwerk` when that checkout exists, else `cargo install clockwerk-cli --locked --version <CORE_VERSION>`),
 after a confirmation; set `"autoInstall": true` in `clockwerk.json` to skip the question. It never builds at session
@@ -82,9 +82,8 @@ Under `<pi agent dir>` (`PI_CODING_AGENT_DIR`, else `$XDG_CONFIG_HOME/pi/agent`,
 | Path | What |
 |---|---|
 | `clockwerk.json` | settings: `enabled`, `showStatus`, `staleSeconds` (10–600, default 60), `binary` (default empty: automatic, see above), `autoInstall` (default `false`) |
-| `clockwerk/live/<session>.json` | the heartbeat of one session; removed when the session ends |
 
-The heartbeat format is shared with the Clockwerk dashboards (`/live` in the web app, `clockwerk live`).
+The heartbeat is Clockwerk's own record (protobuf, in Clockwerk's state directory, `~/.local/state/clockwerk/live`), shared with its dashboards (`/live` in the web app, `clockwerk live`); the plugin neither writes nor reads that file, and removes the heartbeat when the session ends.
 
 ## Trust
 

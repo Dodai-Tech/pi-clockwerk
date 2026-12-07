@@ -47,6 +47,7 @@ export const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
 
 /** Forget everything a previous test left in the (temporary) agent dir. */
 export function resetAgentDir() {
+	rmSync(process.env.FAKE_HB_DIR ?? "", { recursive: true, force: true });
 	rmSync(join(agentDir(), "clockwerk"), { recursive: true, force: true });
 	rmSync(join(agentDir(), "clockwerk.json"), { force: true });
 }
@@ -62,9 +63,11 @@ export function writeConfig(c: Record<string, unknown>) {
  */
 export function fakeCli(cases: Record<string, string>) {
 	const bin = join(tmp("bin-"), "clockwerk-cli");
-	const arms = Object.entries(cases).map(([k, body]) => {
+	// `heartbeat --session=…`: the fake writes the report to FAKE_HB_DIR (see tests/fake_heartbeat.ts); a test may give its own `heartbeat` case
+	const heartbeat = `bun ${join(import.meta.dir, "fake_heartbeat.ts")} "$@"`;
+	const arms = Object.entries({ heartbeat, ...cases }).map(([k, body]) => {
 		const words = k.split(" ");
-		return `  "${words[0]} ${words[1] ?? "--json"}") ${body} ;;`;
+		return words[0] === "heartbeat" && words.length === 1 ? `  "heartbeat "*) ${body} ;;` : `  "${words[0]} ${words[1] ?? "--json"}") ${body} ;;`;
 	});
 	writeFileSync(bin, `#!/bin/sh\ncase "$1 $2" in\n${arms.join("\n")}\n  *) echo '{"error":"unexpected: '"$*"'"}'; exit 1 ;;\nesac\n`);
 	chmodSync(bin, 0o755);

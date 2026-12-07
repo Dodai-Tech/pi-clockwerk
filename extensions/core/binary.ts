@@ -144,6 +144,8 @@ export interface DoctorInfo {
 /** Typed calls into the binary: one per command the plugin uses. */
 export const cli = {
 	live: (bin: string, o?: CallOptions) => call<LiveAgent[]>(bin, ["live"], o),
+	/** Report this session's state (`--session=…` plus the fields that changed, or `--remove`): Clockwerk writes the heartbeat. */
+	heartbeat: (bin: string, args: string[], o?: CallOptions) => call<unknown>(bin, ["heartbeat", ...args], o),
 	workflows: (bin: string, o?: CallOptions) => call<Workflow[]>(bin, ["workflow", "list"], o),
 	/** `key` is the tool call id: a retried call returns the first run instead of starting another. */
 	/** `workflow` may be `recipe:<name>` to run a recipe (`recipes/<name>.toml`). */

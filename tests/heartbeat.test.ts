@@ -1,22 +1,31 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clip, gitInfo, type Heartbeat, heartbeatPath, liveDir, MIN_WRITE_MS, Reporter, removeHeartbeat, safeName, sanitizeHeartbeat, writeHeartbeat } from "../extensions/core/heartbeat.ts";
+import { clip, gitInfo, heartbeatArgs, type Heartbeat, MIN_WRITE_MS, Reporter, type Send } from "../extensions/core/heartbeat.ts";
 
 const base: Heartbeat = { v: 1, session: "s1", pid: 42, cwd: "/w", repo: "w", branch: "main", model: "p/m", state: "idle", tool: "", prompt: "", turns: 0, toolCalls: 0, tokens: 0, startedAt: 1, lastSeen: 2 };
 const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
 
-describe("names and text", () => {
-	test("safeName replaces odd characters, cuts, never empty", () => {
-		expect(safeName("a/b c")).toBe("a_b_c");
-		expect(safeName("x".repeat(300))).toHaveLength(100);
-		expect(safeName("")).toBe("unknown");
-		expect(heartbeatPath("/d", "a b")).toBe(join("/d", "a_b.json"));
-		expect(liveDir("/a")).toBe(join("/a", "clockwerk", "live"));
-		expect(liveDir()).toContain("clockwerk");
-	});
+/** A Send that records every call, and the last report as fields. */
+const recorder = () => {
+	const calls: string[][] = [];
+	const send: Send = async (args) => {
+		calls.push(args);
+		return true;
+	};
+	const last = (): Record<string, string> => {
+		const fields: Record<string, string> = {};
+		for (const a of [...calls].reverse().find((c) => !c.includes("--remove")) ?? []) {
+			const [k, ...v] = a.slice(2).split("=");
+			fields[k!] = v.join("=");
+		}
+		return fields;
+	};
+	return { calls, send, last };
+};
 
+describe("names and text", () => {
 	test("secrets are masked before a prompt is clipped and written", () => {
 		expect(clip("use sk-proj-abcdefghijklmnopqrstuvwx now")).toBe("use [redacted] now");
 		expect(clip("password=hunter2222 and Bearer abcdef1234567890xyz")).toBe("password=[redacted] and Bearer [redacted]");
@@ -30,56 +39,6 @@ describe("names and text", () => {
 		expect(clip("x".repeat(200))).toHaveLength(120);
 		expect(clip("x".repeat(200)).endsWith("…")).toBe(true);
 		expect(clip(5)).toBe("");
-	});
-});
-
-describe("sanitizeHeartbeat", () => {
-	test("a valid heartbeat survives", () => {
-		expect(sanitizeHeartbeat(base)).toEqual(base);
-	});
-
-	test("bad identity drops the file", () => {
-		for (const raw of [null, 5, [], {}, { ...base, v: 2 }, { ...base, session: "" }, { ...base, pid: 0 }, { ...base, pid: 1.5 }, { ...base, startedAt: "x" }, { ...base, lastSeen: Number.NaN }]) expect(sanitizeHeartbeat(raw)).toBeUndefined();
-	});
-
-	test("bad optional fields are defaulted", () => {
-		const hb = sanitizeHeartbeat({ ...base, state: "dancing", cwd: 5, turns: -3, tokens: 2.9, prompt: "x".repeat(900) })!;
-		expect(hb.state).toBe("idle");
-		expect(hb.cwd).toBe("");
-		expect(hb.turns).toBe(0);
-		expect(hb.tokens).toBe(2);
-		expect(hb.prompt).toHaveLength(500);
-		expect(sanitizeHeartbeat({ ...base, state: "tool" })!.state).toBe("tool");
-		expect(sanitizeHeartbeat({ ...base, state: "thinking" })!.state).toBe("thinking");
-	});
-});
-
-describe("write and remove", () => {
-	test("write is atomic-by-rename and leaves no temp file; remove deletes", async () => {
-		const dir = join(tmp("hb-"), "live");
-		expect(await writeHeartbeat(dir, base)).toBe(true);
-		expect(readdirSync(dir)).toEqual(["s1.json"]);
-		expect(JSON.parse(readFileSync(join(dir, "s1.json"), "utf8"))).toEqual(base);
-		await removeHeartbeat(dir, "s1");
-		expect(readdirSync(dir)).toEqual([]);
-		await removeHeartbeat(dir, "missing"); // no throw
-	});
-
-	test("concurrent writes all succeed", async () => {
-		const dir = tmp("hb-");
-		const r = await Promise.all([1, 2, 3, 4, 5].map((n) => writeHeartbeat(dir, { ...base, turns: n })));
-		expect(r.every(Boolean)).toBe(true);
-		expect(readdirSync(dir)).toEqual(["s1.json"]);
-	});
-
-	test("a failed write returns false and leaves nothing", async () => {
-		const parent = tmp("hb-");
-		const dir = join(parent, "d");
-		mkdirSync(join(dir, "s1.json"), { recursive: true }); // rename onto a directory fails
-		expect(await writeHeartbeat(dir, base)).toBe(false);
-		expect(readdirSync(dir)).toEqual(["s1.json"]);
-		writeFileSync(join(parent, "file"), "");
-		expect(await writeHeartbeat(join(parent, "file", "sub"), base)).toBe(false); // mkdir fails
 	});
 });
 
@@ -127,84 +86,94 @@ describe("gitInfo", () => {
 	});
 });
 
+describe("heartbeatArgs", () => {
+	test("every field travels as --key=value, so a prompt that starts with a dash is still a value", () => {
+		expect(heartbeatArgs({ ...base, state: "tool", tool: "bash", prompt: "-x --rm", turns: 3, toolCalls: 5, tokens: 99 })).toEqual([
+			"--session=s1", "--pid=42", "--state=tool", "--tool=bash", "--prompt=-x --rm", "--model=p/m", "--cwd=/w", "--repo=w", "--branch=main", "--turns=3", "--tool-calls=5", "--tokens=99",
+		]);
+	});
+
+	test("the run link is sent only when there is one", () => {
+		expect(heartbeatArgs({ ...base, runId: "r9", agent: "scout" }).slice(-2)).toEqual(["--run-id=r9", "--agent=scout"]);
+		expect(heartbeatArgs(base).some((a) => a.startsWith("--run-id") || a.startsWith("--agent"))).toBe(false);
+	});
+});
+
 describe("Reporter", () => {
-	let dir: string;
 	let t: number;
 	const init = { session: "s1", pid: 42, cwd: "/w", repo: "w", branch: "main", model: "p/m" };
-	const make = () => new Reporter(dir, init, () => t);
-	const file = () => JSON.parse(readFileSync(join(dir, "s1.json"), "utf8")) as Heartbeat;
 	beforeEach(() => {
-		dir = tmp("rep-");
 		t = 1000;
 	});
 
-	test("the first update writes; same state within a second does not; a change does", async () => {
-		const r = make();
+	test("the first update reports; same state within a second does not; a change does", async () => {
+		const rec = recorder();
+		const r = new Reporter(rec.send, init, () => t);
 		await r.update();
-		expect(file().state).toBe("idle");
+		expect(rec.last().state).toBe("idle");
 		t += 100;
 		await r.update({ turns: 1 });
-		expect(file().turns).toBe(0); // throttled
+		expect(rec.calls).toHaveLength(1); // throttled
 		expect(r.current.turns).toBe(1);
 		t += 100;
 		await r.update({ state: "tool", tool: "bash" });
-		expect(file()).toMatchObject({ state: "tool", tool: "bash", turns: 1 });
+		expect(rec.last()).toMatchObject({ state: "tool", tool: "bash", turns: "1" });
 		await r.update({ tool: "read" });
-		expect(file().tool).toBe("read");
+		expect(rec.last().tool).toBe("read");
 		t += MIN_WRITE_MS;
 		await r.update({ tokens: 9 });
-		expect(file().tokens).toBe(9);
+		expect(rec.last().tokens).toBe("9");
 	});
 
-	test("touch always writes and refreshes lastSeen", async () => {
-		const r = make();
+	test("touch always reports and refreshes lastSeen", async () => {
+		const rec = recorder();
+		const r = new Reporter(rec.send, init, () => t);
 		await r.touch();
 		t += 10;
 		await r.touch();
-		expect(file().lastSeen).toBe(1010);
+		expect(rec.calls).toHaveLength(2);
+		expect(r.current.lastSeen).toBe(1010);
 	});
 
-	test("stop removes the file and later calls do nothing", async () => {
-		const r = make();
+	test("stop removes the heartbeat and later calls do nothing", async () => {
+		const rec = recorder();
+		const r = new Reporter(rec.send, init, () => t);
 		await r.update();
 		await r.stop();
-		expect(existsSync(join(dir, "s1.json"))).toBe(false);
+		expect(rec.calls.at(-1)).toEqual(["--session=s1", "--remove"]);
+		const n = rec.calls.length;
 		await r.update({ state: "tool" });
 		await r.touch();
-		expect(existsSync(join(dir, "s1.json"))).toBe(false);
+		expect(rec.calls).toHaveLength(n);
 	});
 
-	test("an unwritable directory never throws", async () => {
-		const parent = tmp("rep-");
-		writeFileSync(join(parent, "f"), "");
-		const r = new Reporter(join(parent, "f", "x"), init, () => t);
-		await r.update({ state: "tool" });
-		await r.touch();
-		await r.stop();
+	test("a send that fails or throws never throws out of the reporter", async () => {
+		const failing = new Reporter(async () => false, init, () => t);
+		await failing.update({ state: "tool" });
+		await failing.touch();
+		await failing.stop();
+		const throwing = new Reporter(async () => {
+			throw new Error("spawn");
+		}, init, () => t);
+		await throwing.update({ state: "tool" });
+		await throwing.touch();
+		await throwing.stop();
 	});
 
 	test("a throwing clock never throws out of update or touch", async () => {
 		let n = 0;
-		const r = new Reporter(dir, init, () => {
+		const r = new Reporter(recorder().send, init, () => {
 			if (n++ > 0) throw new Error("clock");
 			return 1;
 		});
 		await r.update({ state: "tool" });
 		await r.touch();
 	});
-});
 
-describe("run link", () => {
-	test("runId and agent survive sanitizing and are dropped when empty", () => {
-		expect(sanitizeHeartbeat({ ...base, runId: "r1", agent: "builder" })).toMatchObject({ runId: "r1", agent: "builder" });
-		expect(sanitizeHeartbeat({ ...base, runId: "", agent: 5 })).not.toHaveProperty("runId");
-		expect(sanitizeHeartbeat({ ...base, host: "nas" })).toMatchObject({ host: "nas" });
-	});
-
-	test("the reporter writes them from its init", async () => {
-		const dir = tmp("hb-");
-		const r = new Reporter(dir, { session: "s1", pid: 1, cwd: "/", repo: "r", branch: "", model: "", runId: "r9", agent: "scout" });
+	test("the run link comes from the init", async () => {
+		const rec = recorder();
+		const r = new Reporter(rec.send, { ...init, runId: "r9", agent: "scout" });
 		await r.update();
-		expect(JSON.parse(readFileSync(join(dir, "s1.json"), "utf8"))).toMatchObject({ runId: "r9", agent: "scout" });
+		expect(rec.last()).toMatchObject({ "run-id": "r9", agent: "scout" });
 	});
 });
