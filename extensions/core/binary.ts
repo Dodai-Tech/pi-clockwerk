@@ -134,7 +134,7 @@ export interface RecipeInfo {
 
 export interface DoctorInfo {
 	version: string;
-	pi: boolean;
+	models: boolean;
 	stamped: boolean;
 	database: boolean;
 	live_dir: boolean;

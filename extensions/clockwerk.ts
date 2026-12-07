@@ -403,7 +403,7 @@ export default function (pi: ExtensionAPI) {
 						const d = await cli.doctor(need().path, { cwd: ctx.cwd });
 						if (!d.ok) throw new Error(d.error);
 						const mark = (b: boolean) => (b ? "ok" : "MISSING");
-						say([`clockwerk-cli ${d.data.version} (${binary()?.source})`, `pi: ${mark(d.data.pi)}`, `repository set up: ${mark(d.data.stamped)}`, `database: ${mark(d.data.database)}`, `heartbeat directory: ${mark(d.data.live_dir)}`, ...d.data.problems.map((p) => `! ${p}`)].join("\n"), d.data.problems.length ? "warning" : "info");
+						say([`clockwerk-cli ${d.data.version} (${binary()?.source})`, `models: ${mark(d.data.models)}`, `repository set up: ${mark(d.data.stamped)}`, `database: ${mark(d.data.database)}`, `heartbeat directory: ${mark(d.data.live_dir)}`, ...d.data.problems.map((p) => `! ${p}`)].join("\n"), d.data.problems.length ? "warning" : "info");
 						return;
 					}
 					case "open": {

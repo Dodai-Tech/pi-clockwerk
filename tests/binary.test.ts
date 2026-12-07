@@ -100,7 +100,7 @@ describe("typed wrappers against a fake binary", () => {
 		"run list": `echo '[{"run_id":"a","workflow":"scout","status":"running"}]'`,
 		"run status": `echo '{"error":"no run"}'; exit 2`,
 		"run kill": `echo '{"run_id":"abc","killed":true}'`,
-		doctor: `echo '{"version":"1","pi":true,"stamped":true,"database":true,"live_dir":true,"problems":[]}'`,
+		doctor: `echo '{"version":"1","models":true,"stamped":true,"database":true,"live_dir":true,"problems":[]}'`,
 		"run logs": `echo '{"run_id":"r1","lines":["a","b"]}'`,
 		"run approve": `echo '{"run_id":"r1","approved":true}'`,
 		"run reject": `echo '{"run_id":"r1","approved":false}'`,
